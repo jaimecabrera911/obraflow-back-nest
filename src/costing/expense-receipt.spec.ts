@@ -7,9 +7,8 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiErrorFilter } from '../common/http/api-error.filter.js';
-import type { ErrorReporter } from '../logging/error-reporter.js';
 import { EXPENSE_RECEIPT_MAX_BYTES } from './costing.types.js';
 import {
   detectReceiptMime,
@@ -61,9 +60,7 @@ describe('ExpenseReceiptUploadInterceptor', () => {
       controllers: [ReceiptProbeController],
     }).compile();
     app = moduleRef.createNestApplication();
-    app.useGlobalFilters(
-      new ApiErrorFilter({ report: vi.fn() } as unknown as ErrorReporter),
-    );
+    app.useGlobalFilters(new ApiErrorFilter());
     await app.init();
   });
 

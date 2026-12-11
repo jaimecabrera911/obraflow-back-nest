@@ -11,7 +11,6 @@ import {
   vi,
 } from 'vitest';
 import { ApiErrorFilter } from '../common/http/api-error.filter.js';
-import type { ErrorReporter } from '../logging/error-reporter.js';
 import { AuthContext } from '../security/auth-context.js';
 import { ScheduleController } from './schedule.controller.js';
 import { ScheduleService } from './schedule.service.js';
@@ -43,8 +42,7 @@ describe('ScheduleController (HTTP)', () => {
     }).compile();
     app = moduleRef.createNestApplication();
     // Mismo envelope de error que el resto de la API (statusCode, error, message, details).
-    const errors = { report: vi.fn() } as unknown as ErrorReporter;
-    app.useGlobalFilters(new ApiErrorFilter(errors));
+    app.useGlobalFilters(new ApiErrorFilter());
     app.use((req: unknown, _res: unknown, next: () => void) => {
       Object.assign(req as object, {
         auth: new AuthContext(

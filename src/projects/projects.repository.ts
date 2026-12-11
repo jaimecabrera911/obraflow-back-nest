@@ -247,10 +247,22 @@ export class ProjectsRepository {
     input: CreateDirectProjectInput,
   ): Promise<ProjectResponse> {
     return this.db.transaction(async (tx) => {
-      const code =
-        input.code && input.code.trim() !== ''
-          ? input.code.trim().toUpperCase()
-          : `OBRA-${Date.now() % 1000000}`;
+      let code = input.code?.trim().toUpperCase() ?? '';
+      if (code === '') {
+        const sequence = (
+          await tx.query<{ project_number: number }>(
+            `
+              INSERT INTO tenant_project_sequences (tenant_id, next_number)
+              VALUES ($1, 2)
+              ON CONFLICT (tenant_id) DO UPDATE
+              SET next_number = tenant_project_sequences.next_number + 1
+              RETURNING next_number - 1 AS project_number
+            `,
+            [tenantId],
+          )
+        ).rows[0];
+        code = `P${String(sequence.project_number).padStart(7, '0')}`;
+      }
       const status =
         input.status && input.status.trim() !== ''
           ? input.status.trim()
@@ -305,12 +317,26 @@ export class ProjectsRepository {
             ],
           )
         ).rows[0] as ProjectRow;
-      } catch (err) {
-        if (isUniqueViolation(err)) throw DUPLICATE_CODE();
-        throw err;
-      }
-
-      for (const [idx, chapter] of seeded.entries()) {
+       } catch (err) {
+         if (isUniqueViolation(err)) {
+           if (
+             typeof err === 'object' &&
+             err !== null &&
+             'constraint' in err &&
+             err.constraint === 'projects_tenant_budget_unique'
+           ) {
+             throw new ApiError(
+               409,
+               'BUDGET_ALREADY_HAS_PROJECT',
+               'El presupuesto ya está vinculado a un proyecto',
+             );
+           }
+           throw DUPLICATE_CODE();
+         }
+         throw err;
+       }
+ 
+       for (const [idx, chapter] of seeded.entries()) {
         const orderIdx = chapter.orderIndex || chapter.orderSnake || idx + 1;
         await tx.query(
           `

@@ -11,7 +11,6 @@ import {
   vi,
 } from 'vitest';
 import { ApiErrorFilter } from '../../common/http/api-error.filter.js';
-import { ErrorReporter } from '../../logging/error-reporter.js';
 import { SECURITY_REQUIREMENT_KEY } from '../../security/decorators.js';
 import { DealsController } from './deals.controller.js';
 import { DEAL_MESSAGES } from './deals.schemas.js';
@@ -44,7 +43,7 @@ describe('DealsController (HTTP)', () => {
       req.auth = { tenantId: TENANT };
       next();
     });
-    app.useGlobalFilters(new ApiErrorFilter({} as ErrorReporter));
+    app.useGlobalFilters(new ApiErrorFilter());
     await app.init();
   });
 

@@ -1,6 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
-import { requestLogger } from '../../logging/request-logger.js';
 import { ApiError, toErrorBody, validationError } from './api-error.js';
 import { AppRequest } from './request-meta.js';
 
@@ -19,7 +18,7 @@ const BODY_PARSER_ERROR_TYPES = new Set([
 
 /**
  * Configura la aplicación como el router de Go (orden de middlewares):
- * prefijo /api/v1, logging por petición (X-Request-Id), CORS, y parser JSON de 4 MiB que acepta
+ * prefijo /api/v1, CORS y parser JSON de 4 MiB que acepta
  * cualquier Content-Type. Requiere NestFactory.create con `{ rawBody: true, bodyParser: false }`.
  * Debe llamarse después de create y antes de listen/init.
  * El filtro de errores (APP_FILTER) y los guards se registran en AppModule.
@@ -27,7 +26,6 @@ const BODY_PARSER_ERROR_TYPES = new Set([
 export function configureHttpApp(app: NestExpressApplication): void {
   app.setGlobalPrefix('api/v1');
 
-  app.use(requestLogger());
 
   app.enableCors({
     origin: '*',

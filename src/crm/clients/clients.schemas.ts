@@ -76,18 +76,26 @@ function optionalName(min: number, max: number, message: string) {
 }
 
 /** *string de branchId: null o ausente = no enviado; si viene, debe ser un UUID. */
-const optionalBranchId = z
-  .string({ error: INVALID_JSON })
-  .nullish()
-  .transform((value, ctx) => {
-    if (value == null) return undefined;
-    const id = uuidOrNull(value);
-    if (id === null) {
-      ctx.addIssue({ code: 'custom', message: BRANCH_ID_MESSAGE });
-      return z.NEVER;
-    }
-    return id;
-  });
+function optionalUuid(message: string) {
+  return z
+    .string({ error: INVALID_JSON })
+    .nullish()
+    .transform((value, ctx) => {
+      if (value == null) return value;
+      const id = uuidOrNull(value);
+      if (id === null) {
+        ctx.addIssue({ code: 'custom', message });
+        return z.NEVER;
+      }
+      return id;
+    });
+}
+
+const optionalBranchId = optionalUuid(BRANCH_ID_MESSAGE).transform(
+  (value) => value ?? undefined,
+);
+const optionalDepartmentId = optionalUuid('El ID del departamento debe ser un UUID válido');
+const optionalCityId = optionalUuid('El ID de la ciudad debe ser un UUID válido');
 
 /** Contacto (crm_contacts). Sirve para POST /clients (dentro de contacts) y POST /clients/:id/contacts. */
 export const ContactSchema = z.object(
@@ -123,6 +131,8 @@ export const CreateClientSchema = z.object(
     phone: optionalText(30, 'El teléfono no puede superar 30 caracteres'),
     address: optionalText(255, 'La dirección no puede superar 255 caracteres'),
     city: optionalText(100, 'La ciudad no puede superar 100 caracteres'),
+    departmentId: optionalDepartmentId,
+    cityId: optionalCityId,
     notes: optionalText(2000, 'Las notas no pueden superar 2000 caracteres'),
     contacts: z
       .array(ContactSchema, { error: INVALID_JSON })
@@ -151,6 +161,8 @@ const UpdateClientObject = z.object(
     phone: optionalText(30, 'El teléfono no puede superar 30 caracteres'),
     address: optionalText(255, 'La dirección no puede superar 255 caracteres'),
     city: optionalText(100, 'La ciudad no puede superar 100 caracteres'),
+    departmentId: optionalDepartmentId,
+    cityId: optionalCityId,
     notes: optionalText(2000, 'Las notas no pueden superar 2000 caracteres'),
   },
   { error: INVALID_JSON },
@@ -162,6 +174,8 @@ const OPTIONAL_UPDATE_KEYS = [
   'phone',
   'address',
   'city',
+  'departmentId',
+  'cityId',
   'notes',
 ] as const;
 

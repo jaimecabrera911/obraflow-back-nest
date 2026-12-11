@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../common/http/api-error.js';
 import type { DatabaseService } from '../../database/database.service.js';
+import { LocationsService } from '../../locations/locations.service.js';
 import { ClientsRepository } from './clients.repository.js';
 import { ClientsService } from './clients.service.js';
 
@@ -38,9 +39,12 @@ function setup() {
       fn(tx),
     ),
   };
-  const repo = new ClientsRepository(db as unknown as DatabaseService);
-  const service = new ClientsService(repo);
-  return { service, query, tx };
+   const repo = new ClientsRepository(db as unknown as DatabaseService);
+   const locations = {
+     ensureCityBelongsToDepartment: vi.fn().mockResolvedValue(undefined),
+   } as unknown as LocationsService;
+   const service = new ClientsService(repo, locations);
+   return { service, query, tx, locations };
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<ApiError> {
@@ -76,6 +80,26 @@ describe('ClientsService', () => {
       code: 'MATRIZ',
     });
     expect(created.contacts).toEqual([]);
+  });
+
+  it('valida que la ciudad pertenezca al departamento al crear un cliente', async () => {
+    const { service, query, tx, locations } = setup();
+    query.mockResolvedValueOnce({ rows: [{ id: BRANCH_ID, status: 'active' }] });
+    tx.query.mockResolvedValueOnce({ rows: [{ id: CLIENT_ID }] });
+    query.mockResolvedValueOnce({ rows: [clientRow] });
+    query.mockResolvedValueOnce({ rows: [] });
+
+    await service.createClient(TENANT, {
+      name: 'Altavista',
+      departmentId: '11111111-1111-4111-8111-111111111111',
+      cityId: '22222222-2222-4222-8222-222222222222',
+      contacts: [],
+    });
+
+    expect(locations.ensureCityBelongsToDepartment).toHaveBeenCalledWith(
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    );
   });
 
   it('con branchId inactiva responde 400 BRANCH_INACTIVE', async () => {

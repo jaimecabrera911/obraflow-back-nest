@@ -273,13 +273,77 @@ describe('ProjectsService.createDirectProject', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+   it('returns BUDGET_ALREADY_HAS_PROJECT when the budget uniqueness constraint rejects an insert', async () => {
+     const query = vi.fn(async (sql: string) => {
+       if (sql.includes('FROM budgets')) return { rows: [{ chapters: [], client_name: 'Cliente' }] };
+       if (sql.includes('tenant_project_sequences')) return { rows: [{ project_number: 1 }] };
+       throw Object.assign(new Error('duplicate budget'), {
+         code: '23505',
+         constraint: 'projects_tenant_budget_unique',
+       });
+     });
+     const db = {
+       query,
+       transaction: vi.fn(async (fn: (tx: { query: typeof query }) => Promise<unknown>) =>
+         fn({ query }),
+       ),
+     } as unknown as DatabaseService;
+     const service = new ProjectsService(new ProjectsRepository(db));
+ 
+     const err = await captureError(
+       service.createDirectProject('t1', CreateDirectProjectBody.parse({ name: 'Obra norte', budgetId: 'b1' })),
+     );
+ 
+     expect(err.getStatus()).toBe(409);
+     expect(err.code).toBe('BUDGET_ALREADY_HAS_PROJECT');
+     expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO projects'), expect.arrayContaining(['t1', 'b1']));
+   });
+ 
+   it('generates a P0000001-style consecutive code from the tenant sequence', async () => {
+    const { service, query } = serviceWith((sql, params) => {
+      if (sql.includes('tenant_project_sequences'))
+        return [{ project_number: Number(params[0] === 't1' ? 1 : 1) }];
+      if (sql.includes('INSERT INTO projects'))
+        return [
+          {
+            id: 'p1',
+            branch_id: '',
+            client_id: '',
+            deal_id: null,
+            budget_id: null,
+            code: params[2],
+            name: params[3],
+            address: params[4],
+            client_name: params[5],
+            status: params[6],
+            currency: params[7],
+            initial_budget: params[8],
+            start_date: null,
+            estimated_end_date: null,
+            created_at: '2026-12-10 09:22:31+00',
+          },
+        ];
+      return [];
+    });
+
+    const project = await service.createDirectProject(
+      't1',
+      CreateDirectProjectBody.parse({ name: 'Obra norte' }),
+    );
+
+    expect(project.code).toBe('P0000001');
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('tenant_project_sequences'),
+      ['t1'],
+    );
+  });
+
   it('applies the Go defaults (code OBRA-*, status active, currency COP) and maps 23505 to 409', async () => {
     const uniqueViolation = Object.assign(new Error('dup'), { code: '23505' });
-    const query = vi.fn(
-      async (_sql: string, _params?: unknown[]): Promise<never> => {
-        throw uniqueViolation;
-      },
-    );
+     const query = vi.fn(async (sql: string, _params?: unknown[]) => {
+       if (sql.includes('tenant_project_sequences')) return { rows: [{ project_number: 1 }] };
+       throw uniqueViolation;
+     });
     const db = {
       query,
       transaction: vi.fn(

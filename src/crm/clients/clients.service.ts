@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../../common/http/api-error.js';
 import { paginationMeta } from '../../common/http/helpers.js';
+import { LocationsService } from '../../locations/locations.service.js';
 import { ClientsRepository } from './clients.repository.js';
 import type {
   BranchStatus,
@@ -17,7 +18,10 @@ import type {
 /** Reglas de clientes y contactos (ClientsService de Go). Sin HTTP. */
 @Injectable()
 export class ClientsService {
-  constructor(private readonly repo: ClientsRepository) {}
+  constructor(
+    private readonly repo: ClientsRepository,
+    private readonly locations: LocationsService,
+  ) {}
 
   async listClients(
     tenantId: string,
@@ -52,6 +56,10 @@ export class ClientsService {
     input: CreateClientInput,
   ): Promise<ClientDetailResponse> {
     const branch = await this.resolveActiveBranch(tenantId, input.branchId);
+    await this.locations.ensureCityBelongsToDepartment(
+      input.departmentId,
+      input.cityId,
+    );
     const id = await this.repo.createClient(tenantId, branch.id, input);
     return this.getClientById(tenantId, id);
   }
@@ -61,12 +69,16 @@ export class ClientsService {
     id: string,
     input: UpdateClientInput,
   ): Promise<ClientDetailResponse> {
-    await this.findClientOrFail(tenantId, id);
+    const current = await this.findClientOrFail(tenantId, id);
     let branchId = input.branchId;
     if (branchId !== undefined) {
       const branch = await this.resolveActiveBranch(tenantId, branchId);
       branchId = branch.id;
     }
+    await this.locations.ensureCityBelongsToDepartment(
+      input.departmentId === undefined ? current.departmentId : input.departmentId,
+      input.cityId === undefined ? current.cityId : input.cityId,
+    );
     await this.repo.updateClient(id, tenantId, { ...input, branchId });
     return this.getClientById(tenantId, id);
   }

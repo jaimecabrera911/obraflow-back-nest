@@ -4,7 +4,6 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiErrorFilter } from '../common/http/api-error.filter.js';
 import { ApiError } from '../common/http/api-error.js';
-import { ErrorReporter } from '../logging/error-reporter.js';
 import { AuthContext } from '../security/auth-context.js';
 import { InvitationsController } from './invitations.controller.js';
 import { InvitationsService } from './invitations.service.js';
@@ -35,11 +34,7 @@ describe('InvitationsController (HTTP)', () => {
       req.auth = AUTH;
       next();
     });
-    app.useGlobalFilters(
-      new ApiErrorFilter({
-        report: vi.fn(),
-      } as unknown as ErrorReporter),
-    );
+    app.useGlobalFilters(new ApiErrorFilter());
     await app.init();
   });
 

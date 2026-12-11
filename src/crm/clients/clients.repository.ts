@@ -21,7 +21,7 @@ const TAX_ID_CONFLICT_MESSAGE =
 
 /** Fila de clientes con su sucursal (clientSelectSQL de Go). Alias para no chocar los "id". */
 const CLIENT_SELECT_SQL = `
-		SELECT c.id, c.branch_id, c.name, c.tax_id, c.email, c.phone, c.address, c.city, c.notes, c.status,
+		SELECT c.id, c.branch_id, c.name, c.tax_id, c.email, c.phone, c.address, c.city, c.department_id, c.city_id, c.notes, c.status,
 		       c.created_at, c.updated_at, b.id AS branch_ref_id, b.name AS branch_name, b.code AS branch_code,
 		       (SELECT count(*)::int FROM crm_deals d WHERE d.client_id = c.id) AS deals_count
 		FROM crm_clients c
@@ -37,6 +37,8 @@ interface ClientRow {
   phone: string | null;
   address: string | null;
   city: string | null;
+  department_id: string | null;
+  city_id: string | null;
   notes: string | null;
   status: string;
   created_at: string;
@@ -74,6 +76,8 @@ function mapClient(row: ClientRow): ClientResponse {
     phone: row.phone,
     address: row.address,
     city: row.city,
+    departmentId: row.department_id,
+    cityId: row.city_id,
     notes: row.notes,
     status: row.status,
     dealsCount: row.deals_count,
@@ -205,8 +209,8 @@ export class ClientsRepository {
       let clientId: string;
       try {
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO crm_clients (tenant_id, branch_id, name, tax_id, email, phone, address, city, notes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `INSERT INTO crm_clients (tenant_id, branch_id, name, tax_id, email, phone, address, city, department_id, city_id, notes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 			RETURNING id`,
           [
             tenantId,
@@ -217,6 +221,8 @@ export class ClientsRepository {
             input.phone ?? null,
             input.address ?? null,
             input.city ?? null,
+            input.departmentId ?? null,
+            input.cityId ?? null,
             input.notes ?? null,
           ],
         );
@@ -272,6 +278,8 @@ export class ClientsRepository {
     if (input.phone !== undefined) add('phone', input.phone);
     if (input.address !== undefined) add('address', input.address);
     if (input.city !== undefined) add('city', input.city);
+    if (input.departmentId !== undefined) add('department_id', input.departmentId);
+    if (input.cityId !== undefined) add('city_id', input.cityId);
     if (input.notes !== undefined) add('notes', input.notes);
 
     args.push(id, tenantId);

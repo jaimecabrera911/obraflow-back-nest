@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiErrorFilter } from '../common/http/api-error.filter.js';
 import { configureHttpApp } from '../common/http/configure-http.js';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
-import { ErrorReporter } from '../logging/error-reporter.js';
 import { DatabaseService } from '../database/database.service.js';
 import { AuthContext } from '../security/auth-context.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
@@ -104,9 +103,7 @@ describe('branches and catalog HTTP wiring', () => {
       rawBody: true,
     });
     configureHttpApp(app);
-    app.useGlobalFilters(
-      new ApiErrorFilter({ report: vi.fn() } as unknown as ErrorReporter),
-    );
+    app.useGlobalFilters(new ApiErrorFilter());
     // Sustituye al SecurityGuard global (que vive en AppModule): fija el contexto de tenant.
     app.use((req: { auth?: AuthContext }, _res: unknown, next: () => void) => {
       req.auth = new AuthContext('u1', 't1', 's1', 'r1', new Set());

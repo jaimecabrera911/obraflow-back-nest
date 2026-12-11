@@ -19,7 +19,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { DesignsModule } from './designs/designs.module.js';
 import { DocsModule } from './docs/docs.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
-import { LoggingModule } from './logging/logging.module.js';
+import { LocationsModule } from './locations/locations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
@@ -47,7 +47,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     // Núcleo (no tocar salvo para el core).
     ConfigModule,
     DatabaseModule,
-    LoggingModule,
     RateLimitModule,
     SecurityModule,
 
@@ -60,6 +59,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PlatformModule,
     BranchesModule,
     CatalogModule,
+    LocationsModule,
     CrmClientsModule,
     CrmDealsModule,
     CrmQuotesModule,

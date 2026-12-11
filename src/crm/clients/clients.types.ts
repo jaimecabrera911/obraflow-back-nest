@@ -27,9 +27,11 @@ export interface ClientResponse {
   taxId: string | null;
   email: string | null;
   phone: string | null;
-  address: string | null;
-  city: string | null;
-  notes: string | null;
+   address: string | null;
+   city: string | null;
+   departmentId: string | null;
+   cityId: string | null;
+   notes: string | null;
   status: string;
   dealsCount: number;
   createdAt: string;
@@ -80,10 +82,12 @@ export interface CreateClientInput {
   taxId?: string | null;
   email?: string | null;
   phone?: string | null;
-  address?: string | null;
-  city?: string | null;
-  notes?: string | null;
-  contacts: ContactInput[];
+   address?: string | null;
+   city?: string | null;
+   departmentId?: string | null;
+   cityId?: string | null;
+   notes?: string | null;
+   contacts: ContactInput[];
 }
 
 /** Datos de PATCH: undefined = no tocar, null = NULL, valor = valor. */
@@ -93,7 +97,9 @@ export interface UpdateClientInput {
   taxId?: string | null;
   email?: string | null;
   phone?: string | null;
-  address?: string | null;
-  city?: string | null;
-  notes?: string | null;
-}
+   address?: string | null;
+   city?: string | null;
+   departmentId?: string | null;
+   cityId?: string | null;
+   notes?: string | null;
+ }

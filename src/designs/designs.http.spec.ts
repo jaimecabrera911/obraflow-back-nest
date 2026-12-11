@@ -35,7 +35,7 @@ async function start(query: ReturnType<typeof vi.fn>) {
     req.auth = auth;
     next();
   });
-  nest.useGlobalFilters(new ApiErrorFilter({ report: vi.fn() } as never));
+   nest.useGlobalFilters(new ApiErrorFilter());
   await nest.init();
   app = nest;
   return nest.getHttpServer();

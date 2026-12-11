@@ -3,11 +3,13 @@ import {
   Catch,
   ExceptionFilter,
   HttpException,
+  Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { ErrorReporter } from '../../logging/error-reporter.js';
 import { ApiError, toErrorBody } from './api-error.js';
 import { RequestMeta } from './request-meta.js';
+
+const logger = new Logger('Exceptions');
 
 /**
  * Filtro global (APP_FILTER). Escribe el envelope de Go:
@@ -16,8 +18,6 @@ import { RequestMeta } from './request-meta.js';
  */
 @Catch()
 export class ApiErrorFilter implements ExceptionFilter {
-  constructor(private readonly errors: ErrorReporter) {}
-
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & RequestMeta>();
@@ -43,7 +43,7 @@ export class ApiErrorFilter implements ExceptionFilter {
         exception.message,
       );
     } else {
-      this.errors.report(exception, req.requestId);
+      logger.error(exception);
       apiError = new ApiError(500, 'INTERNAL_ERROR', 'Error interno');
     }
 
