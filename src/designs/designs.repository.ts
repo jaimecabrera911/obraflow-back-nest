@@ -1,0 +1,269 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service.js';
+import { escapeLike, isoUtc } from '../common/http/helpers.js';
+import type { SaveDesignInput } from './designs.dto.js';
+
+export interface DesignProject {
+  id: string;
+  leadId: string;
+  dealId?: string;
+  projectName: string;
+  clientName: string;
+  clientPhone: string;
+  clientAddress: string;
+  activeVersionId: string;
+  versions: unknown[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesignPhoto {
+  id: string;
+  designId: string;
+  url: string;
+  contentType: string;
+  fileSize: number;
+  createdAt: string;
+}
+
+export interface DesignPhotoFile {
+  contentType: string;
+  data: Buffer;
+}
+
+export interface DesignListQuery {
+  dealId: string;
+  search: string;
+}
+
+interface DesignRow {
+  id: string;
+  lead_id: string;
+  deal_id: string | null;
+  project_name: string;
+  client_name: string;
+  client_phone: string;
+  client_address: string;
+  active_version_id: string;
+  versions: unknown[] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PhotoRow {
+  id: string;
+  design_id: string;
+  content_type: string;
+  file_size: number;
+  created_at: string;
+}
+
+/** Igual que selectCols del Go. `COALESCE` lleva alias `lead_id` para leerlo por nombre. */
+const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref, '') AS lead_id, deal_id::text, project_name, client_name, client_phone, client_address, active_version_id, versions, created_at, updated_at`;
+
+function toDesign(row: DesignRow): DesignProject {
+  return {
+    id: row.id,
+    leadId: row.lead_id,
+    ...(row.deal_id !== null ? { dealId: row.deal_id } : {}),
+    projectName: row.project_name,
+    clientName: row.client_name,
+    clientPhone: row.client_phone,
+    clientAddress: row.client_address,
+    activeVersionId: row.active_version_id,
+    versions: row.versions ?? [],
+    createdAt: isoUtc(row.created_at),
+    updatedAt: isoUtc(row.updated_at),
+  };
+}
+
+function toPhoto(row: PhotoRow, designId: string): DesignPhoto {
+  return {
+    id: row.id,
+    designId: row.design_id ?? designId,
+    url: `/designs/${designId}/photos/${row.id}/file`,
+    contentType: row.content_type,
+    fileSize: row.file_size,
+    createdAt: isoUtc(row.created_at),
+  };
+}
+
+@Injectable()
+export class DesignsRepository {
+  constructor(private readonly db: DatabaseService) {}
+
+  async dealExistsForTenant(
+    dealId: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    const { rows } = await this.db.query<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM crm_deals WHERE id = $1 AND tenant_id = $2)',
+      [dealId, tenantId],
+    );
+    return rows[0]?.exists === true;
+  }
+
+  async designExistsForTenant(id: string, tenantId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM design_projects WHERE id = $1 AND tenant_id = $2)',
+      [id, tenantId],
+    );
+    return rows[0]?.exists === true;
+  }
+
+  async list(
+    tenantId: string,
+    query: DesignListQuery,
+  ): Promise<DesignProject[]> {
+    const where = ['tenant_id = $1'];
+    const args: unknown[] = [tenantId];
+    if (query.dealId) {
+      args.push(query.dealId);
+      where.push(`deal_id = $${args.length}`);
+    }
+    if (query.search) {
+      args.push(`%${escapeLike(query.search)}%`);
+      const p = `$${args.length}`;
+      where.push(
+        `(project_name ILIKE ${p} OR client_name ILIKE ${p} OR client_address ILIKE ${p})`,
+      );
+    }
+    const { rows } = await this.db.query<DesignRow>(
+      `SELECT ${SELECT_COLS} FROM design_projects WHERE ${where.join(' AND ')} ORDER BY updated_at DESC`,
+      args,
+    );
+    return rows.map(toDesign);
+  }
+
+  async findById(id: string, tenantId: string): Promise<DesignProject | null> {
+    const { rows } = await this.db.query<DesignRow>(
+      `SELECT ${SELECT_COLS} FROM design_projects WHERE id = $1 AND tenant_id = $2`,
+      [id, tenantId],
+    );
+    return rows[0] ? toDesign(rows[0]) : null;
+  }
+
+  async create(
+    tenantId: string,
+    userId: string,
+    input: SaveDesignInput,
+  ): Promise<DesignProject> {
+    const { rows } = await this.db.query<DesignRow>(
+      `
+		INSERT INTO design_projects (id, tenant_id, deal_id, lead_ref, project_name, client_name, client_phone, client_address, active_version_id, versions, created_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12)
+		RETURNING ${SELECT_COLS}`,
+      [
+        input.id ?? randomUUID(),
+        tenantId,
+        input.dealId,
+        input.leadRef || null,
+        input.projectName,
+        input.clientName,
+        input.clientPhone,
+        input.clientAddress,
+        input.activeVersionId,
+        JSON.stringify(input.versions),
+        userId,
+        new Date(),
+      ],
+    );
+    return toDesign(rows[0]);
+  }
+
+  async update(
+    id: string,
+    tenantId: string,
+    input: SaveDesignInput,
+  ): Promise<DesignProject | null> {
+    const { rows } = await this.db.query<DesignRow>(
+      `
+		UPDATE design_projects
+		SET deal_id = COALESCE($1, deal_id),
+		    lead_ref = COALESCE($2, lead_ref),
+		    project_name = $3,
+		    client_name = $4,
+		    client_phone = $5,
+		    client_address = $6,
+		    active_version_id = $7,
+		    versions = $8::jsonb,
+		    updated_at = $9
+		WHERE id = $10 AND tenant_id = $11
+		RETURNING ${SELECT_COLS}`,
+      [
+        input.dealId,
+        input.leadRef || null,
+        input.projectName,
+        input.clientName,
+        input.clientPhone,
+        input.clientAddress,
+        input.activeVersionId,
+        JSON.stringify(input.versions),
+        new Date(),
+        id,
+        tenantId,
+      ],
+    );
+    return rows[0] ? toDesign(rows[0]) : null;
+  }
+
+  async delete(id: string, tenantId: string): Promise<boolean> {
+    const result = await this.db.query(
+      'DELETE FROM design_projects WHERE id = $1 AND tenant_id = $2',
+      [id, tenantId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async createPhoto(
+    designId: string,
+    tenantId: string,
+    userId: string,
+    contentType: string,
+    data: Buffer,
+  ): Promise<DesignPhoto> {
+    const { rows } = await this.db.query<PhotoRow>(
+      `
+		INSERT INTO design_photos (tenant_id, design_id, content_type, file_size, image_data, created_by, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, design_id, content_type, file_size, created_at`,
+      [tenantId, designId, contentType, data.length, data, userId, new Date()],
+    );
+    return toPhoto(rows[0], designId);
+  }
+
+  async findPhotoFile(
+    designId: string,
+    photoId: string,
+    tenantId: string,
+  ): Promise<DesignPhotoFile | null> {
+    const { rows } = await this.db.query<{
+      content_type: string;
+      image_data: Buffer;
+    }>(
+      `
+		SELECT content_type, image_data
+		FROM design_photos
+		WHERE id = $1 AND design_id = $2 AND tenant_id = $3`,
+      [photoId, designId, tenantId],
+    );
+    return rows[0]
+      ? { contentType: rows[0].content_type, data: rows[0].image_data }
+      : null;
+  }
+
+  async deletePhoto(
+    designId: string,
+    photoId: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    const result = await this.db.query(
+      `
+		DELETE FROM design_photos
+		WHERE id = $1 AND design_id = $2 AND tenant_id = $3`,
+      [photoId, designId, tenantId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+}

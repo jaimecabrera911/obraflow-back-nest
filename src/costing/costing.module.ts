@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { DatabaseModule } from '../database/database.module.js';
+import { CostingController } from './costing.controller.js';
+import { CostingRepository } from './costing.repository.js';
+import { CostingService } from './costing.service.js';
+
+@Module({
+  imports: [DatabaseModule],
+  controllers: [CostingController],
+  providers: [CostingService, CostingRepository],
+})
+export class CostingModule {}

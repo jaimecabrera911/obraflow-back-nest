@@ -1,0 +1,330 @@
+import { Injectable } from '@nestjs/common';
+import { ApiError } from '../../common/http/api-error.js';
+import {
+  escapeLike,
+  isUniqueViolation,
+  isoUtc,
+} from '../../common/http/helpers.js';
+import { DatabaseService } from '../../database/database.service.js';
+import type {
+  BranchStatus,
+  ClientResponse,
+  ContactInput,
+  CreateClientInput,
+  CrmContact,
+  ListClientsQuery,
+  UpdateClientInput,
+} from './clients.types.js';
+
+const TAX_ID_CONFLICT_MESSAGE =
+  'Ya existe un cliente activo con ese identificador fiscal';
+
+/** Fila de clientes con su sucursal (clientSelectSQL de Go). Alias para no chocar los "id". */
+const CLIENT_SELECT_SQL = `
+		SELECT c.id, c.branch_id, c.name, c.tax_id, c.email, c.phone, c.address, c.city, c.notes, c.status,
+		       c.created_at, c.updated_at, b.id AS branch_ref_id, b.name AS branch_name, b.code AS branch_code,
+		       (SELECT count(*)::int FROM crm_deals d WHERE d.client_id = c.id) AS deals_count
+		FROM crm_clients c
+		INNER JOIN branches b ON b.id = c.branch_id
+	`;
+
+interface ClientRow {
+  id: string;
+  branch_id: string;
+  name: string;
+  tax_id: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  notes: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  branch_ref_id: string;
+  branch_name: string;
+  branch_code: string;
+  deals_count: number;
+}
+
+interface ContactRow {
+  id: string;
+  client_id: string;
+  name: string;
+  job_title: string | null;
+  email: string | null;
+  phone: string | null;
+  is_primary: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapClient(row: ClientRow): ClientResponse {
+  return {
+    id: row.id,
+    branchId: row.branch_id,
+    branch: {
+      id: row.branch_ref_id,
+      name: row.branch_name,
+      code: row.branch_code,
+    },
+    name: row.name,
+    taxId: row.tax_id,
+    email: row.email,
+    phone: row.phone,
+    address: row.address,
+    city: row.city,
+    notes: row.notes,
+    status: row.status,
+    dealsCount: row.deals_count,
+    createdAt: isoUtc(row.created_at),
+    updatedAt: isoUtc(row.updated_at),
+  };
+}
+
+function mapContact(row: ContactRow): CrmContact {
+  return {
+    id: row.id,
+    clientId: row.client_id,
+    name: row.name,
+    jobTitle: row.job_title,
+    email: row.email,
+    phone: row.phone,
+    isPrimary: row.is_primary,
+    createdAt: isoUtc(row.created_at),
+    updatedAt: isoUtc(row.updated_at),
+  };
+}
+
+/** SQL de crm_clients y crm_contacts. Mismas consultas que PGClientsRepository de Go. */
+@Injectable()
+export class ClientsRepository {
+  constructor(private readonly db: DatabaseService) {}
+
+  async findBranchForTenant(
+    branchId: string,
+    tenantId: string,
+  ): Promise<BranchStatus | null> {
+    const { rows } = await this.db.query<BranchStatus>(
+      'SELECT id, status FROM branches WHERE id = $1 AND tenant_id = $2',
+      [branchId, tenantId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async findDefaultBranch(tenantId: string): Promise<BranchStatus | null> {
+    const { rows } = await this.db.query<BranchStatus>(
+      'SELECT id, status FROM branches WHERE tenant_id = $1 AND is_default = true',
+      [tenantId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async listClients(
+    tenantId: string,
+    query: ListClientsQuery,
+  ): Promise<{ clients: ClientResponse[]; total: number }> {
+    const where = ['c.tenant_id = $1'];
+    const args: unknown[] = [tenantId];
+    let argIdx = 2;
+
+    if (query.branchId) {
+      where.push(`c.branch_id = $${argIdx}`);
+      args.push(query.branchId);
+      argIdx++;
+    }
+    if (query.status) {
+      where.push(`c.status = $${argIdx}`);
+      args.push(query.status);
+      argIdx++;
+    }
+    if (query.search) {
+      where.push(
+        `(c.name ILIKE $${argIdx} OR c.tax_id ILIKE $${argIdx} OR c.email ILIKE $${argIdx})`,
+      );
+      args.push(`%${escapeLike(query.search)}%`);
+      argIdx++;
+    }
+    const whereSql = where.join(' AND ');
+
+    const count = await this.db.query<{ count: number }>(
+      `SELECT count(*)::int FROM crm_clients c WHERE ${whereSql}`,
+      args,
+    );
+    const total = count.rows[0]?.count ?? 0;
+
+    const { rows } = await this.db.query<ClientRow>(
+      `${CLIENT_SELECT_SQL} WHERE ${whereSql}
+			ORDER BY c.name ASC, c.created_at DESC
+			LIMIT $${argIdx} OFFSET $${argIdx + 1}`,
+      [...args, query.limit, (query.page - 1) * query.limit],
+    );
+    return { clients: rows.map(mapClient), total };
+  }
+
+  async findClientById(
+    id: string,
+    tenantId: string,
+  ): Promise<ClientResponse | null> {
+    const { rows } = await this.db.query<ClientRow>(
+      `${CLIENT_SELECT_SQL} WHERE c.id = $1 AND c.tenant_id = $2`,
+      [id, tenantId],
+    );
+    return rows[0] ? mapClient(rows[0]) : null;
+  }
+
+  async findPrimaryContacts(clientIds: string[]): Promise<CrmContact[]> {
+    if (clientIds.length === 0) return [];
+    const { rows } = await this.db.query<ContactRow>(
+      `SELECT id, client_id, name, job_title, email, phone, is_primary, created_at, updated_at
+			FROM crm_contacts
+			WHERE client_id = ANY($1::uuid[]) AND is_primary = true`,
+      [clientIds],
+    );
+    return rows.map(mapContact);
+  }
+
+  async findContactsByClientId(clientId: string): Promise<CrmContact[]> {
+    const { rows } = await this.db.query<ContactRow>(
+      `SELECT id, client_id, name, job_title, email, phone, is_primary, created_at, updated_at
+			FROM crm_contacts
+			WHERE client_id = $1
+			ORDER BY is_primary DESC, name ASC`,
+      [clientId],
+    );
+    return rows.map(mapContact);
+  }
+
+  /** Cliente y contactos en una transacción. 409 TAX_ID_ALREADY_EXISTS si el taxId ya está en uso. */
+  async createClient(
+    tenantId: string,
+    branchId: string,
+    input: CreateClientInput,
+  ): Promise<string> {
+    return this.db.transaction(async (tx) => {
+      let clientId: string;
+      try {
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO crm_clients (tenant_id, branch_id, name, tax_id, email, phone, address, city, notes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			RETURNING id`,
+          [
+            tenantId,
+            branchId,
+            input.name,
+            input.taxId ?? null,
+            input.email ?? null,
+            input.phone ?? null,
+            input.address ?? null,
+            input.city ?? null,
+            input.notes ?? null,
+          ],
+        );
+        clientId = rows[0].id;
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ApiError(
+            409,
+            'TAX_ID_ALREADY_EXISTS',
+            TAX_ID_CONFLICT_MESSAGE,
+          );
+        }
+        throw err;
+      }
+
+      for (const ct of input.contacts) {
+        await tx.query(
+          `INSERT INTO crm_contacts (client_id, name, job_title, email, phone, is_primary)
+			VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            clientId,
+            ct.name,
+            ct.jobTitle ?? null,
+            ct.email ?? null,
+            ct.phone ?? null,
+            ct.isPrimary,
+          ],
+        );
+      }
+      return clientId;
+    });
+  }
+
+  /** UPDATE solo de las columnas enviadas (undefined = no tocar). */
+  async updateClient(
+    id: string,
+    tenantId: string,
+    input: UpdateClientInput,
+  ): Promise<void> {
+    const sets = ['updated_at = $1'];
+    const args: unknown[] = [new Date()];
+    let argIdx = 2;
+    const add = (column: string, value: unknown) => {
+      sets.push(`${column} = $${argIdx}`);
+      args.push(value);
+      argIdx++;
+    };
+
+    if (input.branchId !== undefined) add('branch_id', input.branchId);
+    if (input.name !== undefined) add('name', input.name);
+    if (input.taxId !== undefined) add('tax_id', input.taxId);
+    if (input.email !== undefined) add('email', input.email);
+    if (input.phone !== undefined) add('phone', input.phone);
+    if (input.address !== undefined) add('address', input.address);
+    if (input.city !== undefined) add('city', input.city);
+    if (input.notes !== undefined) add('notes', input.notes);
+
+    args.push(id, tenantId);
+    try {
+      await this.db.query(
+        `UPDATE crm_clients SET ${sets.join(', ')} WHERE id = $${argIdx} AND tenant_id = $${argIdx + 1}`,
+        args,
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ApiError(
+          409,
+          'TAX_ID_ALREADY_EXISTS',
+          TAX_ID_CONFLICT_MESSAGE,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Si el contacto es principal, desmarca el anterior en la misma transacción. */
+  async addContact(clientId: string, input: ContactInput): Promise<CrmContact> {
+    return this.db.transaction(async (tx) => {
+      if (input.isPrimary) {
+        await tx.query(
+          `UPDATE crm_contacts SET is_primary = false, updated_at = $1
+			WHERE client_id = $2 AND is_primary = true`,
+          [new Date(), clientId],
+        );
+      }
+
+      const { rows } = await tx.query<ContactRow>(
+        `INSERT INTO crm_contacts (client_id, name, job_title, email, phone, is_primary)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			RETURNING id, client_id, name, job_title, email, phone, is_primary, created_at, updated_at`,
+        [
+          clientId,
+          input.name,
+          input.jobTitle ?? null,
+          input.email ?? null,
+          input.phone ?? null,
+          input.isPrimary,
+        ],
+      );
+      return mapContact(rows[0]);
+    });
+  }
+
+  async deleteContact(clientId: string, contactId: string): Promise<boolean> {
+    const result = await this.db.query(
+      'DELETE FROM crm_contacts WHERE id = $1 AND client_id = $2',
+      [contactId, clientId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+}

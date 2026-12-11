@@ -1,0 +1,209 @@
+import { Injectable } from '@nestjs/common';
+import { ApiError, validationError } from '../common/http/api-error.js';
+import type { ValidationIssue } from '../common/http/api-error.js';
+import {
+  CreateDirectProjectBody,
+  ConvertDealBody,
+  parseRfc3339,
+  runeCount,
+} from './projects.validation.js';
+import { ProjectsRepository } from './projects.repository.js';
+import type {
+  ConvertDealInput,
+  ConvertedProjectResponse,
+  CreateDirectProjectInput,
+  ProjectBudgetResponse,
+  ProjectResponse,
+} from './projects.types.js';
+
+const PROJECT_CODE_REGEX = /^[A-Za-z0-9._-]+$/;
+
+@Injectable()
+export class ProjectsService {
+  constructor(private readonly repo: ProjectsRepository) {}
+
+  listProjects(tenantId: string): Promise<ProjectResponse[]> {
+    return this.repo.listProjects(tenantId);
+  }
+
+  async createDirectProject(
+    tenantId: string,
+    body: CreateDirectProjectBody,
+  ): Promise<ProjectResponse> {
+    const name = body.name.trim();
+    const address = body.address.trim();
+    const clientName = body.clientName.trim();
+
+    const length = runeCount(name);
+    if (length < 2 || length > 150) {
+      throw validationError('Datos inválidos', [
+        {
+          path: 'name',
+          message: 'El nombre del proyecto debe tener entre 2 y 150 caracteres',
+        },
+      ]);
+    }
+
+    const budgetId = body.budgetId?.trim() ? body.budgetId.trim() : null;
+    const input: CreateDirectProjectInput = {
+      name,
+      address,
+      clientName,
+      budgetId,
+      code: body.code ?? null,
+      status: body.status ?? null,
+      currency: body.currency ?? null,
+      initialBudget: body.initialBudget ?? null,
+    };
+    return this.repo.createDirectProject(tenantId, input);
+  }
+
+  async getProject(tenantId: string, id: string): Promise<ProjectResponse> {
+    const found = await this.repo.findProjectById(id, tenantId);
+    if (!found) throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
+    return found.project;
+  }
+
+  async getProjectBudget(
+    tenantId: string,
+    id: string,
+  ): Promise<ProjectBudgetResponse> {
+    const found = await this.repo.findProjectById(id, tenantId);
+    if (!found) throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
+    const { project } = found;
+    return {
+      projectId: project.id,
+      code: project.code,
+      currency: project.currency,
+      initialBudget: project.initialBudget,
+      budgetItems: found.budgetItems,
+    };
+  }
+
+  async convertDealToProject(
+    tenantId: string,
+    dealId: string,
+    body: ConvertDealBody,
+  ): Promise<ConvertedProjectResponse> {
+    const input = validateConvertInput(body);
+
+    const deal = await this.repo.findDealForTenant(dealId, tenantId);
+    if (!deal) throw new ApiError(404, 'NOT_FOUND', 'El trato no existe');
+    if (deal.projectId !== null) {
+      throw new ApiError(
+        409,
+        'DEAL_ALREADY_CONVERTED',
+        'El trato ya fue convertido a un proyecto',
+      );
+    }
+
+    const approved = await this.repo.findApprovedQuote(dealId, tenantId);
+    if (!approved) {
+      throw new ApiError(
+        400,
+        'NO_APPROVED_QUOTE',
+        'El trato no tiene una cotización aprobada',
+      );
+    }
+
+    const { project } = await this.repo.createProjectFromDeal(
+      tenantId,
+      dealId,
+      {
+        branchId: deal.branchId,
+        clientId: deal.clientId,
+        code: input.projectCode,
+        name: input.projectName ?? deal.title,
+        status: 'planning',
+        currency: approved.currency,
+        initialBudget: approved.total,
+        startDate: input.startDate,
+        estimatedEndDate: input.estimatedEndDate,
+      },
+      approved.items,
+    );
+
+    return {
+      project,
+      deal: { id: deal.id, stage: 'won', projectId: project.id },
+    };
+  }
+}
+
+/**
+ * Validaciones de la conversión que el Go hace en el handler (antes del servicio).
+ * Acumula todos los issues y responde 400 "Datos inválidos" con el mismo orden.
+ */
+function validateConvertInput(body: ConvertDealBody): ConvertDealInput {
+  const issues: ValidationIssue[] = [];
+
+  const projectCode = body.projectCode.trim().toUpperCase();
+  const codeLength = runeCount(projectCode);
+  if (
+    codeLength < 3 ||
+    codeLength > 30 ||
+    !PROJECT_CODE_REGEX.test(projectCode)
+  ) {
+    issues.push({
+      path: 'projectCode',
+      message:
+        'El código del proyecto debe tener entre 3 y 30 caracteres válidos',
+    });
+  }
+
+  let projectName: string | null = null;
+  if (body.projectName != null) {
+    const trimmed = body.projectName.trim();
+    const length = runeCount(trimmed);
+    if (length < 2 || length > 150) {
+      issues.push({
+        path: 'projectName',
+        message: 'El nombre del proyecto debe tener entre 2 y 150 caracteres',
+      });
+    } else {
+      projectName = trimmed;
+    }
+  }
+
+  let startDate: Date | null = null;
+  if (body.startDate != null) {
+    startDate = parseRfc3339(body.startDate);
+    if (!startDate) {
+      issues.push({
+        path: 'startDate',
+        message: 'La fecha de inicio debe ser ISO 8601 UTC',
+      });
+    }
+  }
+
+  let estimatedEndDate: Date | null = null;
+  if (body.estimatedEndDate != null) {
+    estimatedEndDate = parseRfc3339(body.estimatedEndDate);
+    if (!estimatedEndDate) {
+      issues.push({
+        path: 'estimatedEndDate',
+        message: 'La fecha de término debe ser ISO 8601 UTC',
+      });
+    }
+  }
+
+  if (
+    startDate &&
+    estimatedEndDate &&
+    estimatedEndDate.getTime() <= startDate.getTime()
+  ) {
+    issues.push({
+      path: 'estimatedEndDate',
+      message: 'La fecha de término debe ser posterior a la de inicio',
+    });
+  }
+
+  if (issues.length > 0) throw validationError('Datos inválidos', issues);
+
+  return {
+    projectCode,
+    projectName,
+    startDate,
+    estimatedEndDate,
+  };
+}

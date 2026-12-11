@@ -1,0 +1,338 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { escapeLike, isoUtc } from '../common/http/helpers.js';
+import { DatabaseService } from '../database/database.service.js';
+import type { SaveBudgetInput } from './budgets.dto.js';
+
+export interface Budget {
+  id: string;
+  leadId?: string;
+  dealId?: string;
+  clientName: string;
+  title: string;
+  version: number;
+  status: string;
+  taxScheme: string;
+  adminPercentage: number;
+  contingencyPercentage: number;
+  utilityPercentage: number;
+  vatPercentage: number;
+  sellerCommissionPercentage: number;
+  sellerName?: string;
+  chapters: unknown[];
+  signature?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BudgetListQuery {
+  dealId: string;
+  search: string;
+}
+
+interface BudgetRow {
+  id: string;
+  lead_id: string | null;
+  deal_id: string | null;
+  client_name: string;
+  title: string;
+  version: number;
+  status: string;
+  tax_scheme: string;
+  admin_percentage: number;
+  contingency_percentage: number;
+  utility_percentage: number;
+  vat_percentage: number;
+  seller_commission_percentage: number;
+  seller_name: string | null;
+  chapters: unknown[] | null;
+  signature: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Igual que selectCols del Go. `COALESCE` lleva alias `lead_id` para leerlo por nombre. */
+const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, signature, created_at, updated_at`;
+
+function toBudget(row: BudgetRow): Budget {
+  return {
+    id: row.id,
+    ...(row.lead_id !== null ? { leadId: row.lead_id } : {}),
+    ...(row.deal_id !== null ? { dealId: row.deal_id } : {}),
+    clientName: row.client_name,
+    title: row.title,
+    version: row.version,
+    status: row.status,
+    taxScheme: row.tax_scheme,
+    adminPercentage: row.admin_percentage,
+    contingencyPercentage: row.contingency_percentage,
+    utilityPercentage: row.utility_percentage,
+    vatPercentage: row.vat_percentage,
+    sellerCommissionPercentage: row.seller_commission_percentage,
+    ...(row.seller_name !== null ? { sellerName: row.seller_name } : {}),
+    chapters: row.chapters ?? [],
+    ...(row.signature !== null ? { signature: row.signature } : {}),
+    createdAt: isoUtc(row.created_at),
+    updatedAt: isoUtc(row.updated_at),
+  };
+}
+
+/** Partida de capítulo tal como la lee Go (json.Unmarshal tolerante: tipos erróneos = cero). */
+interface SeedItem {
+  quantity: number;
+  unitCost: number;
+  unitCostSnake: number;
+}
+
+interface SeedChapter {
+  name: string;
+  orderIndex: number;
+  orderSnake: number;
+  items: SeedItem[];
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Clave JSON como Go: coincidencia exacta y, si no, sin distinguir mayúsculas. */
+function pick(obj: Record<string, unknown>, key: string): unknown {
+  if (key in obj) return obj[key];
+  const found = Object.keys(obj).find(
+    (k) => k.toLowerCase() === key.toLowerCase(),
+  );
+  return found === undefined ? undefined : obj[found];
+}
+
+const asNumber = (v: unknown): number => (typeof v === 'number' ? v : 0);
+const asInt = (v: unknown): number =>
+  typeof v === 'number' && Number.isInteger(v) ? v : 0;
+const asString = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** Equivale a unmarshal de Go en approvedChapterSeed: un elemento no objeto da un capítulo vacío. */
+function seedChapters(raw: unknown[]): SeedChapter[] {
+  return raw.map((entry) => {
+    const chapter = isObject(entry) ? entry : {};
+    const items = pick(chapter, 'items');
+    return {
+      name: asString(pick(chapter, 'name')),
+      orderIndex: asInt(pick(chapter, 'orderIndex')),
+      orderSnake: asInt(pick(chapter, 'order_index')),
+      items: (Array.isArray(items) ? items : []).map((item) => {
+        const it = isObject(item) ? item : {};
+        return {
+          quantity: asNumber(pick(it, 'quantity')),
+          unitCost: asNumber(pick(it, 'unitCostInternal')),
+          unitCostSnake: asNumber(pick(it, 'unit_cost_internal')),
+        };
+      }),
+    };
+  });
+}
+
+/** Costo unitario: el camelCase y, si es 0, el snake_case (como en Go). */
+const unitCostOf = (item: SeedItem): number =>
+  item.unitCost === 0 ? item.unitCostSnake : item.unitCost;
+
+@Injectable()
+export class BudgetsRepository {
+  constructor(private readonly db: DatabaseService) {}
+
+  async dealExistsForTenant(
+    dealId: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    const { rows } = await this.db.query<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM crm_deals WHERE id = $1 AND tenant_id = $2)',
+      [dealId, tenantId],
+    );
+    return rows[0]?.exists === true;
+  }
+
+  async list(tenantId: string, query: BudgetListQuery): Promise<Budget[]> {
+    const where = ['tenant_id = $1'];
+    const args: unknown[] = [tenantId];
+    if (query.dealId) {
+      args.push(query.dealId);
+      where.push(`deal_id = $${args.length}`);
+    }
+    if (query.search) {
+      args.push(`%${escapeLike(query.search)}%`);
+      const p = `$${args.length}`;
+      where.push(`(title ILIKE ${p} OR client_name ILIKE ${p})`);
+    }
+    const { rows } = await this.db.query<BudgetRow>(
+      `SELECT ${SELECT_COLS} FROM budgets WHERE ${where.join(' AND ')} ORDER BY updated_at DESC`,
+      args,
+    );
+    return rows.map(toBudget);
+  }
+
+  async findById(id: string, tenantId: string): Promise<Budget | null> {
+    const { rows } = await this.db.query<BudgetRow>(
+      `SELECT ${SELECT_COLS} FROM budgets WHERE id = $1 AND tenant_id = $2`,
+      [id, tenantId],
+    );
+    return rows[0] ? toBudget(rows[0]) : null;
+  }
+
+  async create(
+    tenantId: string,
+    userId: string,
+    input: SaveBudgetInput,
+  ): Promise<Budget> {
+    const { rows } = await this.db.query<BudgetRow>(
+      `
+		INSERT INTO budgets (
+			id, tenant_id, deal_id, lead_ref, client_name, title, version, status, tax_scheme,
+			admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage,
+			seller_name, chapters, signature, created_by, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18, $19, $19)
+		RETURNING ${SELECT_COLS}`,
+      [
+        input.id ?? randomUUID(),
+        tenantId,
+        input.dealId,
+        input.leadRef || null,
+        input.clientName,
+        input.title,
+        input.version,
+        input.status,
+        input.taxScheme,
+        input.adminPercentage,
+        input.contingencyPercentage,
+        input.utilityPercentage,
+        input.vatPercentage,
+        input.sellerCommissionPercentage,
+        input.sellerName,
+        JSON.stringify(input.chapters),
+        nullableJson(input.signature),
+        userId,
+        new Date(),
+      ],
+    );
+    return toBudget(rows[0]);
+  }
+
+  async update(
+    id: string,
+    tenantId: string,
+    input: SaveBudgetInput,
+  ): Promise<Budget | null> {
+    const { rows } = await this.db.query<BudgetRow>(
+      `
+		UPDATE budgets
+		SET deal_id = COALESCE($1, deal_id),
+		    lead_ref = COALESCE($2, lead_ref),
+		    client_name = $3,
+		    title = $4,
+		    version = $5,
+		    status = $6,
+		    tax_scheme = $7,
+		    admin_percentage = $8,
+		    contingency_percentage = $9,
+		    utility_percentage = $10,
+		    vat_percentage = $11,
+		    seller_commission_percentage = $12,
+		    seller_name = COALESCE($13, seller_name),
+		    chapters = $14::jsonb,
+		    signature = $15::jsonb,
+		    updated_at = $16
+		WHERE id = $17 AND tenant_id = $18
+		RETURNING ${SELECT_COLS}`,
+      [
+        input.dealId,
+        input.leadRef || null,
+        input.clientName,
+        input.title,
+        input.version,
+        input.status,
+        input.taxScheme,
+        input.adminPercentage,
+        input.contingencyPercentage,
+        input.utilityPercentage,
+        input.vatPercentage,
+        input.sellerCommissionPercentage,
+        input.sellerName,
+        JSON.stringify(input.chapters),
+        nullableJson(input.signature),
+        new Date(),
+        id,
+        tenantId,
+      ],
+    );
+    return rows[0] ? toBudget(rows[0]) : null;
+  }
+
+  async delete(id: string, tenantId: string): Promise<boolean> {
+    const result = await this.db.query(
+      'DELETE FROM budgets WHERE id = $1 AND tenant_id = $2',
+      [id, tenantId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Al aprobar (o congelar) un presupuesto crea una obra con sus capítulos de costo, una sola vez.
+   * Igual que EnsureProjectForApprovedBudget de Go: la comprobación de existencia va fuera de la
+   * transacción y el cálculo es en float64 con initial_budget truncado (int64).
+   */
+  async ensureProjectForApprovedBudget(
+    tenantId: string,
+    budget: Budget,
+  ): Promise<void> {
+    if (budget.status !== 'approved' && budget.status !== 'frozen') return;
+
+    const { rows } = await this.db.query<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM projects WHERE tenant_id = $1 AND budget_id = $2)',
+      [tenantId, budget.id],
+    );
+    if (rows[0]?.exists === true) return;
+
+    const chapters = seedChapters(budget.chapters);
+    let totalDirectCost = 0;
+    for (const chapter of chapters)
+      for (const item of chapter.items)
+        totalDirectCost += item.quantity * unitCostOf(item);
+
+    await this.db.transaction(async (tx) => {
+      const code = `OBRA-${Date.now() % 1000000}`;
+      const project = await tx.query<{ id: string }>(
+        `
+		INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget)
+		VALUES ($1, $2, $3, $4, $5, $6, 'active', 'COP', $7)
+		RETURNING id`,
+        [
+          tenantId,
+          budget.id,
+          code,
+          budget.title,
+          'Dirección por confirmar',
+          budget.clientName,
+          Math.trunc(totalDirectCost),
+        ],
+      );
+      const projectId = project.rows[0].id;
+
+      for (const [idx, chapter] of chapters.entries()) {
+        let orderIdx = chapter.orderIndex;
+        if (orderIdx === 0) orderIdx = chapter.orderSnake;
+        if (orderIdx === 0) orderIdx = idx + 1;
+        let baseCost = 0;
+        for (const item of chapter.items)
+          baseCost += item.quantity * unitCostOf(item);
+        await tx.query(
+          `
+		INSERT INTO project_costing_chapters (tenant_id, project_id, order_index, name, base_cost)
+		VALUES ($1, $2, $3, $4, $5)`,
+          [tenantId, projectId, orderIdx, chapter.name, baseCost],
+        );
+      }
+    });
+  }
+}
+
+/** nullableJSON de Go: ausente o null -> SQL NULL. */
+function nullableJson(value: Record<string, unknown> | null): string | null {
+  return value === null ? null : JSON.stringify(value);
+}

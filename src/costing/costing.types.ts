@@ -1,0 +1,111 @@
+/** Categorías válidas de gasto (validExpenseCategories en Go). */
+export const EXPENSE_CATEGORIES = [
+  'material',
+  'labor',
+  'equipment',
+  'subcontract',
+] as const;
+
+/** Tope del comprobante: 2 MiB (maxExpenseReceiptBytes en Go). */
+export const EXPENSE_RECEIPT_MAX_BYTES = 2 << 20;
+
+export interface CostingChapter {
+  id: string;
+  name: string;
+  orderIndex: number;
+  baseCost: number;
+  changeOrdersCost: number;
+  currentBudget: number;
+  actualSpent: number;
+  variance: number;
+  utilizationPct: number;
+  status: string;
+}
+
+export interface Expense {
+  id: string;
+  projectId: string;
+  chapterId: string | null;
+  concept: string;
+  category: string;
+  registeredBy: string;
+  amount: number;
+  receiptUrl: string;
+  vendor: string;
+  date: string;
+  /** Ausente cuando es null (`omitempty` en Go). */
+  notes?: string;
+  createdAt: string;
+}
+
+export interface ChangeOrder {
+  id: string;
+  projectId: string;
+  chapterId: string | null;
+  title: string;
+  description: string;
+  costAmount: number;
+  saleAmount: number;
+  status: string;
+  requestedBy: string;
+  /** Ausentes cuando son null (`omitempty` en Go). */
+  approvedAt?: string;
+  clientSignature?: string;
+  createdAt: string;
+}
+
+export interface ExpenseReceipt {
+  id: string;
+  projectId: string;
+  url: string;
+  contentType: string;
+  fileSize: number;
+  createdAt: string;
+}
+
+export interface ExpenseReceiptFile {
+  contentType: string;
+  data: Buffer;
+}
+
+export interface CostingSummary {
+  totalBudget: number;
+  totalSpent: number;
+  remaining: number;
+  utilizationPct: number;
+}
+
+export interface ProjectCosting {
+  projectId: string;
+  chapters: CostingChapter[];
+  expenses: Expense[];
+  changeOrders: ChangeOrder[];
+  summary: CostingSummary;
+}
+
+export interface CreateChapterInput {
+  name: string;
+  baseCost: number;
+  orderIndex: number | null;
+}
+
+export interface CreateExpenseInput {
+  chapterId: string | null;
+  concept: string;
+  category: string;
+  registeredBy: string;
+  amount: number;
+  receiptUrl: string;
+  vendor: string;
+  date: string;
+  notes: string | null;
+}
+
+export interface CreateChangeOrderInput {
+  chapterId: string | null;
+  title: string;
+  description: string;
+  costAmount: number;
+  saleAmount: number;
+  requestedBy: string;
+}
