@@ -43,21 +43,36 @@ async function errorOf(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 describe('RolesService (roles_test.go)', () => {
-  it('el catálogo tiene 6 grupos en orden y 20 permisos', () => {
+  it('el catálogo tiene 13 grupos con scope y 35 permisos', () => {
     const { service } = setup();
 
     const catalog = service.getPermissionsCatalog();
 
     expect(catalog.map((g) => g.group)).toEqual([
+      'platform',
       'tenant',
       'members',
       'roles',
       'branches',
       'crm',
+      'designs',
+      'catalog',
+      'budgets',
       'projects',
+      'costing',
+      'schedule',
+      'dailylogs',
     ]);
-    expect(catalog.reduce((n, g) => n + g.permissions.length, 0)).toBe(20);
-    expect(catalog[0].permissions[0]).toEqual({
+    expect(catalog[0]).toEqual({
+      group: 'platform',
+      name: 'Plataforma',
+      description: 'Administración global de tenants',
+      scope: 'PLATFORM',
+      permissions: [],
+    });
+    expect(catalog.slice(1).every((g) => g.scope === 'TENANT')).toBe(true);
+    expect(catalog.reduce((n, g) => n + g.permissions.length, 0)).toBe(35);
+    expect(catalog[1].permissions[0]).toEqual({
       key: 'tenant.view',
       description: 'Ver los datos del tenant',
     });

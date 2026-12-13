@@ -13,20 +13,104 @@ export interface PermissionCatalogItem {
   description: string;
 }
 
+export type PermissionScope = 'PLATFORM' | 'TENANT';
+
 export interface PermissionGroup {
   group: string;
+  name: string;
+  description: string;
+  scope: PermissionScope;
   permissions: PermissionCatalogItem[];
 }
 
+interface PermissionGroupMeta {
+  group: string;
+  name: string;
+  description: string;
+  scope: PermissionScope;
+}
+
 /** Orden fijo de los grupos del catálogo (roles.Service.GetPermissionsCatalog). */
-const GROUPS_ORDER = [
-  'tenant',
-  'members',
-  'roles',
-  'branches',
-  'crm',
-  'projects',
-] as const;
+const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
+  {
+    group: 'platform',
+    name: 'Plataforma',
+    description: 'Administración global de tenants',
+    scope: 'PLATFORM',
+  },
+  {
+    group: 'tenant',
+    name: 'Empresa',
+    description: 'Configuración de la empresa',
+    scope: 'TENANT',
+  },
+  {
+    group: 'members',
+    name: 'Equipo',
+    description: 'Miembros e invitaciones',
+    scope: 'TENANT',
+  },
+  {
+    group: 'roles',
+    name: 'Roles y permisos',
+    description: 'Administración de roles',
+    scope: 'TENANT',
+  },
+  {
+    group: 'branches',
+    name: 'Sucursales',
+    description: 'Sucursales de la empresa',
+    scope: 'TENANT',
+  },
+  {
+    group: 'crm',
+    name: 'CRM',
+    description: 'Clientes, oportunidades, visitas y cotizaciones',
+    scope: 'TENANT',
+  },
+  {
+    group: 'designs',
+    name: 'Diseños',
+    description: 'Propuestas de diseño y galería de avances',
+    scope: 'TENANT',
+  },
+  {
+    group: 'catalog',
+    name: 'Catálogo',
+    description: 'Catálogo de partidas, insumos y precios',
+    scope: 'TENANT',
+  },
+  {
+    group: 'budgets',
+    name: 'Presupuestos',
+    description: 'Presupuestos detallados y márgenes',
+    scope: 'TENANT',
+  },
+  {
+    group: 'projects',
+    name: 'Obras',
+    description: 'Obras y conversión de tratos ganados',
+    scope: 'TENANT',
+  },
+  {
+    group: 'costing',
+    name: 'Costos',
+    description: 'Gastos de obra, recibos y análisis de costos',
+    scope: 'TENANT',
+  },
+  {
+    group: 'schedule',
+    name: 'Cronograma',
+    description: 'Tareas, Kanban y Gantt de obra',
+    scope: 'TENANT',
+  },
+  {
+    group: 'dailylogs',
+    name: 'Bitácora',
+    description: 'Bitácora diaria de obra y reportes',
+    scope: 'TENANT',
+  },
+];
 
 /** Equivalente a roles.Service. El tenant y el rol del solicitante llegan como parámetros. */
 @Injectable()
@@ -35,16 +119,19 @@ export class RolesService {
 
   getPermissionsCatalog(): PermissionGroup[] {
     const grouped = new Map<string, PermissionCatalogItem[]>(
-      GROUPS_ORDER.map((group) => [group, []]),
+      PERMISSION_GROUPS.map((meta) => [meta.group, []]),
     );
     for (const perm of PERMISSIONS_CATALOG)
       grouped
         .get(perm.group)
         ?.push({ key: perm.key, description: perm.description });
 
-    return GROUPS_ORDER.map((group) => ({
-      group,
-      permissions: grouped.get(group) ?? [],
+    return PERMISSION_GROUPS.map((meta) => ({
+      group: meta.group,
+      name: meta.name,
+      description: meta.description,
+      scope: meta.scope,
+      permissions: grouped.get(meta.group) ?? [],
     }));
   }
 

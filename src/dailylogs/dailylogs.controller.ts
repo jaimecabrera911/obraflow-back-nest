@@ -45,7 +45,7 @@ export function writePhotoFile(res: Response, file: PhotoFile): void {
 export class DailyLogsController {
   constructor(private readonly logs: DailyLogsService) {}
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('dailylogs.view')
   @Get()
   async list(
     @CurrentAuth() auth: AuthContext,
@@ -54,7 +54,7 @@ export class DailyLogsController {
     return { items: await this.logs.list(auth.tenantId, projectId) };
   }
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('dailylogs.view')
   @Post()
   create(
     @CurrentAuth() auth: AuthContext,
@@ -64,7 +64,7 @@ export class DailyLogsController {
     return this.logs.create(auth.tenantId, projectId, auth.userId, body);
   }
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('dailylogs.view')
   @Put(':logId')
   update(
     @CurrentAuth() auth: AuthContext,
@@ -75,7 +75,7 @@ export class DailyLogsController {
     return this.logs.update(auth.tenantId, projectId, logId, body);
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('dailylogs.manage')
   @Delete(':logId')
   @HttpCode(204)
   async delete(
@@ -87,7 +87,7 @@ export class DailyLogsController {
   }
 
   /** multipart/form-data con el campo `file` (JPEG, PNG o WebP, máx. 2 MiB) y `caption` opcional. */
-  @RequirePermissions('projects.view')
+  @RequirePermissions('dailylogs.view')
   @UseInterceptors(DailyLogPhotoInterceptor)
   @Post(':logId/photos')
   async uploadPhoto(
@@ -109,7 +109,7 @@ export class DailyLogsController {
     );
   }
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('dailylogs.view')
   @Get(':logId/photos/:photoId/file')
   async getPhotoFile(
     @CurrentAuth() auth: AuthContext,

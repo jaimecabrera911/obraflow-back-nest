@@ -40,14 +40,14 @@ const MSG_CHANGE_ORDER_ID =
 export class CostingController {
   constructor(private readonly service: CostingService) {}
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('costing.view')
   @Get('costing')
   getCosting(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     const projectId = parseUuid(id, MSG_PROJECT_ID);
     return this.service.getProjectCosting(auth.tenantId, projectId);
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('costing.manage')
   @Post('chapters')
   createChapter(
     @CurrentAuth() auth: AuthContext,
@@ -60,7 +60,7 @@ export class CostingController {
   }
 
   // Go exige projects.view para crear gastos (no projects.create). Se mantiene.
-  @RequirePermissions('projects.view')
+  @RequirePermissions('costing.view')
   @Post('expenses')
   createExpense(
     @CurrentAuth() auth: AuthContext,
@@ -77,7 +77,7 @@ export class CostingController {
     );
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('costing.manage')
   @Put('expenses/:expenseId')
   async updateExpense(
     @CurrentAuth() auth: AuthContext,
@@ -91,7 +91,7 @@ export class CostingController {
     return this.service.updateExpense(auth.tenantId, projectId, expId, body);
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('costing.manage')
   @Delete('expenses/:expenseId')
   @HttpCode(204)
   async deleteExpense(
@@ -105,7 +105,7 @@ export class CostingController {
   }
 
   // Go exige projects.view para subir comprobantes. Se mantiene.
-  @RequirePermissions('projects.view')
+  @RequirePermissions('costing.view')
   @Post('expense-receipts')
   @UseInterceptors(ExpenseReceiptUploadInterceptor)
   uploadExpenseReceipt(
@@ -142,7 +142,7 @@ export class CostingController {
     );
   }
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('costing.view')
   @Get('expense-receipts/:receiptId/file')
   async getExpenseReceiptFile(
     @CurrentAuth() auth: AuthContext,
@@ -167,7 +167,7 @@ export class CostingController {
     res.status(200).end(file.data);
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('costing.manage')
   @Post('change-orders')
   createChangeOrder(
     @CurrentAuth() auth: AuthContext,
@@ -184,7 +184,7 @@ export class CostingController {
     );
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('costing.manage')
   @Post('change-orders/:changeOrderId/approve')
   @HttpCode(200)
   approveChangeOrder(
@@ -207,7 +207,7 @@ export class CostingController {
     );
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('costing.manage')
   @Post('change-orders/:changeOrderId/reject')
   @HttpCode(200)
   rejectChangeOrder(

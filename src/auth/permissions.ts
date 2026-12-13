@@ -92,6 +92,51 @@ export const PERMISSIONS_CATALOG = [
     description: 'Registrar, completar y eliminar actividades comerciales',
   },
   {
+    key: 'crm.surveys.view',
+    group: 'crm',
+    description: 'Ver visitas técnicas y levantamientos',
+  },
+  {
+    key: 'crm.surveys.manage',
+    group: 'crm',
+    description: 'Crear, editar y gestionar visitas técnicas',
+  },
+  {
+    key: 'designs.view',
+    group: 'designs',
+    description: 'Ver propuestas de diseño y sus fotos',
+  },
+  {
+    key: 'designs.manage',
+    group: 'designs',
+    description: 'Crear, editar y gestionar diseños y fotos',
+  },
+  {
+    key: 'catalog.view',
+    group: 'catalog',
+    description: 'Ver el catálogo de partidas e insumos',
+  },
+  {
+    key: 'catalog.manage',
+    group: 'catalog',
+    description: 'Crear, editar y eliminar ítems del catálogo',
+  },
+  {
+    key: 'budgets.view',
+    group: 'budgets',
+    description: 'Ver presupuestos detallados de obra',
+  },
+  {
+    key: 'budgets.manage',
+    group: 'budgets',
+    description: 'Crear, editar y gestionar presupuestos y márgenes',
+  },
+  {
+    key: 'budgets.margins.view',
+    group: 'budgets',
+    description: 'Ver márgenes comerciales, costos internos y utilidad',
+  },
+  {
     key: 'projects.view',
     group: 'projects',
     description: 'Ver obras y su presupuesto base',
@@ -100,6 +145,36 @@ export const PERMISSIONS_CATALOG = [
     key: 'projects.create',
     group: 'projects',
     description: 'Convertir tratos ganados en obras y crear proyectos',
+  },
+  {
+    key: 'costing.view',
+    group: 'costing',
+    description: 'Ver análisis de costos y registrar gastos de obra',
+  },
+  {
+    key: 'costing.manage',
+    group: 'costing',
+    description: 'Gestionar capítulos, gastos, comprobantes y órdenes de cambio',
+  },
+  {
+    key: 'schedule.view',
+    group: 'schedule',
+    description: 'Ver cronograma de obra y comentar tareas',
+  },
+  {
+    key: 'schedule.manage',
+    group: 'schedule',
+    description: 'Crear, editar, mover y eliminar tareas del cronograma',
+  },
+  {
+    key: 'dailylogs.view',
+    group: 'dailylogs',
+    description: 'Ver y registrar entradas y fotos de bitácora diaria',
+  },
+  {
+    key: 'dailylogs.manage',
+    group: 'dailylogs',
+    description: 'Eliminar entradas de bitácora diaria',
   },
 ] as const;
 
@@ -124,30 +199,7 @@ export interface SystemRole {
 /** Los tres roles de sistema que se siembran en cada tenant. */
 export const SYSTEM_ROLES: readonly SystemRole[] = [
   { name: 'owner', permissions: allPermissionKeys() },
-  {
-    name: 'admin',
-    permissions: [
-      'tenant.view',
-      'members.view',
-      'members.invite',
-      'members.update_role',
-      'members.remove',
-      'roles.view',
-      'roles.manage',
-      'branches.view',
-      'branches.manage',
-      'crm.clients.view',
-      'crm.clients.manage',
-      'crm.deals.view',
-      'crm.deals.manage',
-      'crm.quotes.view',
-      'crm.quotes.manage',
-      'crm.activities.view',
-      'crm.activities.manage',
-      'projects.view',
-      'projects.create',
-    ],
-  },
+  { name: 'admin', permissions: allPermissionKeys() },
   {
     name: 'member',
     permissions: [
@@ -159,7 +211,14 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
       'crm.deals.view',
       'crm.quotes.view',
       'crm.activities.view',
+      'crm.surveys.view',
+      'designs.view',
+      'catalog.view',
+      'budgets.view',
       'projects.view',
+      'costing.view',
+      'schedule.view',
+      'dailylogs.view',
     ],
   },
 ];

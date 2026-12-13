@@ -43,7 +43,7 @@ const PHOTO_ID_MESSAGE = 'El ID de la fotografía debe ser un UUID válido';
 export class SurveysController {
   constructor(private readonly service: SurveysService) {}
 
-  @RequirePermissions('crm.deals.view')
+  @RequirePermissions('crm.surveys.view')
   @Get()
   get(
     @CurrentAuth() auth: AuthContext,
@@ -53,7 +53,7 @@ export class SurveysController {
   }
 
   // Con cuerpo, el ID se valida dentro del handler para que gane sobre el error del cuerpo (orden de Go).
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('crm.surveys.manage')
   @Put()
   upsert(
     @CurrentAuth() auth: AuthContext,
@@ -67,7 +67,7 @@ export class SurveysController {
     return this.service.upsertSurvey(auth.tenantId, auth.userId, dealId, body);
   }
 
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('crm.surveys.manage')
   @Post('photos')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -101,7 +101,7 @@ export class SurveysController {
     );
   }
 
-  @RequirePermissions('crm.deals.view')
+  @RequirePermissions('crm.surveys.view')
   @Get('photos/:photoId/file')
   async getPhotoFile(
     @CurrentAuth() auth: AuthContext,
@@ -124,7 +124,7 @@ export class SurveysController {
     });
   }
 
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('crm.surveys.manage')
   @Delete('photos/:photoId')
   @HttpCode(204)
   async deletePhoto(

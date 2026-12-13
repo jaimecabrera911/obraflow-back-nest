@@ -44,7 +44,7 @@ import { DesignsService } from './designs.service.js';
 export class DesignsController {
   constructor(private readonly service: DesignsService) {}
 
-  @RequirePermissions('crm.deals.view')
+  @RequirePermissions('designs.view')
   @Get()
   async list(
     @CurrentAuth() auth: AuthContext,
@@ -55,7 +55,7 @@ export class DesignsController {
     return { data };
   }
 
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('designs.manage')
   @Post()
   create(
     @CurrentAuth() auth: AuthContext,
@@ -64,7 +64,7 @@ export class DesignsController {
     return this.service.create(auth.tenantId, auth.userId, body);
   }
 
-  @RequirePermissions('crm.deals.view')
+  @RequirePermissions('designs.view')
   @Get(':id')
   get(
     @CurrentAuth() auth: AuthContext,
@@ -73,7 +73,7 @@ export class DesignsController {
     return this.service.get(auth.tenantId, id);
   }
 
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('designs.manage')
   @Put(':id')
   async update(
     @CurrentAuth() auth: AuthContext,
@@ -86,7 +86,7 @@ export class DesignsController {
     return this.service.update(auth.tenantId, id, body);
   }
 
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('designs.manage')
   @Delete(':id')
   @HttpCode(204)
   async delete(
@@ -97,7 +97,7 @@ export class DesignsController {
   }
 
   /** multipart/form-data con el campo "file" (JPEG, PNG o WebP, máx. 2 MiB). */
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('designs.manage')
   @Post(':id/photos')
   @UseInterceptors(DesignPhotoUploadInterceptor)
   uploadPhoto(
@@ -123,7 +123,7 @@ export class DesignsController {
     );
   }
 
-  @RequirePermissions('crm.deals.view')
+  @RequirePermissions('designs.view')
   @Get(':id/photos/:photoId/file')
   async getPhotoFile(
     @CurrentAuth() auth: AuthContext,
@@ -145,7 +145,7 @@ export class DesignsController {
     return new StreamableFile(file.data, { type: file.contentType });
   }
 
-  @RequirePermissions('crm.deals.manage')
+  @RequirePermissions('designs.manage')
   @Delete(':id/photos/:photoId')
   @HttpCode(204)
   async deletePhoto(

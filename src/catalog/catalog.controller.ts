@@ -74,7 +74,7 @@ function toSaveInput(
 export class CatalogController {
   constructor(private readonly service: CatalogService) {}
 
-  @RequirePermissions('crm.quotes.view')
+  @RequirePermissions('catalog.view')
   @Get()
   async list(
     @CurrentAuth() auth: AuthContext,
@@ -88,7 +88,7 @@ export class CatalogController {
     return { data: items.map(presentItem) };
   }
 
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('catalog.manage')
   @Post()
   async create(
     @CurrentAuth() auth: AuthContext,
@@ -103,14 +103,14 @@ export class CatalogController {
   }
 
   /** Declarada antes de las rutas con :id. */
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('catalog.manage')
   @Post('seed')
   async seed(@CurrentAuth() auth: AuthContext) {
     const items = await this.service.seedDefaults(auth.tenantId, auth.userId);
     return { data: items.map(presentItem) };
   }
 
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('catalog.manage')
   @Put(':id')
   async update(
     @CurrentAuth() auth: AuthContext,
@@ -126,7 +126,7 @@ export class CatalogController {
     return presentItem(item);
   }
 
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('catalog.manage')
   @Delete(':id')
   @HttpCode(204)
   async remove(

@@ -30,7 +30,7 @@ import { BudgetsService } from './budgets.service.js';
 export class BudgetsController {
   constructor(private readonly service: BudgetsService) {}
 
-  @RequirePermissions('crm.quotes.view')
+  @RequirePermissions('budgets.view')
   @Get()
   async list(
     @CurrentAuth() auth: AuthContext,
@@ -41,7 +41,7 @@ export class BudgetsController {
     return { data };
   }
 
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('budgets.manage')
   @Post()
   create(
     @CurrentAuth() auth: AuthContext,
@@ -50,7 +50,7 @@ export class BudgetsController {
     return this.service.create(auth.tenantId, auth.userId, body);
   }
 
-  @RequirePermissions('crm.quotes.view')
+  @RequirePermissions('budgets.view')
   @Get(':id')
   get(
     @CurrentAuth() auth: AuthContext,
@@ -59,7 +59,7 @@ export class BudgetsController {
     return this.service.get(auth.tenantId, id);
   }
 
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('budgets.manage')
   @Put(':id')
   async update(
     @CurrentAuth() auth: AuthContext,
@@ -72,7 +72,7 @@ export class BudgetsController {
     return this.service.update(auth.tenantId, id, body);
   }
 
-  @RequirePermissions('crm.quotes.manage')
+  @RequirePermissions('budgets.manage')
   @Delete(':id')
   @HttpCode(204)
   async delete(

@@ -36,7 +36,7 @@ const TASK_ID_MESSAGE = 'El ID de la tarea debe ser un UUID válido';
 export class ScheduleController {
   constructor(private readonly service: ScheduleService) {}
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('schedule.view')
   @Get()
   async list(
     @CurrentAuth() auth: AuthContext,
@@ -47,7 +47,7 @@ export class ScheduleController {
     return { projectId, items };
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('schedule.manage')
   @Post()
   create(
     @CurrentAuth() auth: AuthContext,
@@ -58,7 +58,7 @@ export class ScheduleController {
     return this.service.create(auth.tenantId, projectId, body);
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('schedule.manage')
   @Patch(':taskId')
   update(
     @CurrentAuth() auth: AuthContext,
@@ -70,7 +70,7 @@ export class ScheduleController {
     return this.service.update(auth.tenantId, projectId, taskId, body);
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('schedule.manage')
   @Patch(':taskId/move')
   async move(
     @CurrentAuth() auth: AuthContext,
@@ -88,7 +88,7 @@ export class ScheduleController {
     return { projectId, items };
   }
 
-  @RequirePermissions('projects.create')
+  @RequirePermissions('schedule.manage')
   @Delete(':taskId')
   @HttpCode(204)
   async delete(
@@ -101,7 +101,7 @@ export class ScheduleController {
   }
 
   /** Comentar requiere solo lectura del proyecto: los residentes de obra también comentan. */
-  @RequirePermissions('projects.view')
+  @RequirePermissions('schedule.view')
   @Post(':taskId/comments')
   addComment(
     @CurrentAuth() auth: AuthContext,

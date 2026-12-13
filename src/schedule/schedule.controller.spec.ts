@@ -50,7 +50,7 @@ describe('ScheduleController (HTTP)', () => {
           'tenant',
           'session',
           'role',
-          new Set(['projects.view', 'projects.create']),
+          new Set(['schedule.view', 'schedule.manage']),
         ),
       });
       next();
