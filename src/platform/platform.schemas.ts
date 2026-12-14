@@ -65,6 +65,19 @@ export const ListTenantsQuerySchema = z.object({
 });
 export type ListTenantsQueryInput = z.infer<typeof ListTenantsQuerySchema>;
 
+/** GET /platform/users?search=&page=&limit=. */
+export const ListPlatformUsersQuerySchema = z.object({
+  search: z
+    .preprocess(firstNonEmpty, z.string().optional())
+    .transform((value) => (value ?? '').trim())
+    .refine((value) => runeCount(value) <= 100, SEARCH_MAX),
+  page: intQuery(1, PAGE_INVALID, (n) => n > 0),
+  limit: intQuery(20, LIMIT_INVALID, (n) => n >= 1 && n <= 100),
+});
+export type ListPlatformUsersQueryInput = z.infer<
+  typeof ListPlatformUsersQuerySchema
+>;
+
 /** POST /platform/tenants. Nombre recortado, 2-120 caracteres; email normalizado. */
 export const CreateTenantBody = z.object({
   name: z

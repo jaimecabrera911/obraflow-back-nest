@@ -14,10 +14,29 @@ const AUTH = new AuthContext('u-admin', 't-admin', 's1', 'r1', new Set());
 function fakeRepo(parts: {
   tenant?: PlatformTenantDetail | null;
   isMember?: boolean;
+  memberCount?: number;
+  unlockOk?: boolean;
+  resendResult?: { id: string; email: string; expiresAt: string; tenantName: string } | null;
 }) {
   return {
     findTenantById: vi.fn().mockResolvedValue(parts.tenant ?? null),
+    findTenantOverview: vi.fn().mockResolvedValue(
+      parts.tenant
+        ? {
+            tenant: parts.tenant,
+            members: [],
+            pendingInvitations: [],
+            usage: { projectsCount: 0, dealsCount: 0, budgetsCount: 0 },
+          }
+        : null,
+    ),
     isMemberOfTenant: vi.fn().mockResolvedValue(parts.isMember ?? false),
+    countMembersOfTenant: vi.fn().mockResolvedValue(parts.memberCount ?? 0),
+    deleteTenantById: vi.fn().mockResolvedValue(undefined),
+    resendOwnerInvitation: vi
+      .fn()
+      .mockResolvedValue(parts.resendResult ?? null),
+    unlockUser: vi.fn().mockResolvedValue(parts.unlockOk ?? true),
     suspendTenant: vi.fn(async (id: string) => ({
       id,
       name: 'Beta',
@@ -150,5 +169,46 @@ describe('PlatformService.createTenant', () => {
       tenantName: 'Beta',
       roleName: 'owner',
     });
+  });
+});
+
+describe('PlatformService.deleteTenant', () => {
+  it('rechaza eliminar un tenant con miembros activos (409 TENANT_NOT_EMPTY)', async () => {
+    const { service, repo } = build({ tenant: ACTIVE_TENANT, memberCount: 2 });
+    const err = await apiErrorOf(service.deleteTenant(AUTH, 't1'));
+    expect(err.getStatus()).toBe(409);
+    expect(err.code).toBe('TENANT_NOT_EMPTY');
+    expect(repo.deleteTenantById).not.toHaveBeenCalled();
+  });
+
+  it('elimina un tenant vacío del que no es miembro', async () => {
+    const { service, repo } = build({ tenant: ACTIVE_TENANT, memberCount: 0 });
+    await service.deleteTenant(AUTH, 't1');
+    expect(repo.deleteTenantById).toHaveBeenCalledWith('t1');
+  });
+});
+
+describe('PlatformService.resendOwnerInvitation & unlockUser', () => {
+  it('reenvía la invitación pendiente de owner y rota el hash', async () => {
+    const { service, repo, mail } = build({
+      tenant: ACTIVE_TENANT,
+      resendResult: {
+        id: 'inv-1',
+        email: 'owner@acme.com',
+        expiresAt: '2026-12-20T00:00:00Z',
+        tenantName: 'ACME',
+      },
+    });
+    const res = await service.resendOwnerInvitation('t1');
+    expect(res.email).toBe('owner@acme.com');
+    const hashArg = repo.resendOwnerInvitation.mock.calls[0]?.[1];
+    const sent = mail.sendInvitationEmail.mock.calls[0]?.[0];
+    expect(hashArg).toBe(sha256Hex(sent?.token ?? ''));
+  });
+
+  it('devuelve 404 al desbloquear un usuario inexistente', async () => {
+    const { service } = build({ unlockOk: false });
+    const err = await apiErrorOf(service.unlockUser('u-missing'));
+    expect(err.getStatus()).toBe(404);
   });
 });

@@ -5,10 +5,14 @@ import { MailService } from '../mail/mail.service.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { PlatformRepository } from './platform.repository.js';
 import type {
+  CreatedInvitationSummary,
   CreatePlatformTenantResponse,
+  ListPlatformUsersResponse,
   ListTenantsQuery,
   ListTenantsResponse,
+  ListUsersQuery,
   PlatformTenantDetail,
+  PlatformTenantOverview,
 } from './platform.types.js';
 
 /** Invitación de 7 días (invitationTTL de Go). */
@@ -78,5 +82,78 @@ export class PlatformService {
     }
     if (tenant.status === 'active') return tenant; // idempotente
     return this.repo.reactivateTenant(id);
+  }
+
+  async getTenantOverview(id: string): Promise<PlatformTenantOverview> {
+    const overview = await this.repo.findTenantOverview(id);
+    if (overview === null) {
+      throw new ApiError(404, 'NOT_FOUND', 'Tenant no encontrado');
+    }
+    return overview;
+  }
+
+  async resendOwnerInvitation(id: string): Promise<CreatedInvitationSummary> {
+    const tenant = await this.repo.findTenantById(id);
+    if (tenant === null) {
+      throw new ApiError(404, 'NOT_FOUND', 'Tenant no encontrado');
+    }
+    const { token, hash } = createOpaqueToken();
+    const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+    const updated = await this.repo.resendOwnerInvitation(id, hash, expiresAt);
+    if (updated === null) {
+      throw new ApiError(
+        404,
+        'NOT_FOUND',
+        'No hay invitación pendiente de owner para este tenant',
+      );
+    }
+
+    await this.mail.sendInvitationEmail({
+      email: updated.email,
+      tenantName: updated.tenantName,
+      roleName: 'owner',
+      token,
+    });
+
+    return {
+      id: updated.id,
+      email: updated.email,
+      expiresAt: updated.expiresAt,
+    };
+  }
+
+  async deleteTenant(auth: AuthContext, id: string): Promise<void> {
+    const tenant = await this.repo.findTenantById(id);
+    if (tenant === null) {
+      throw new ApiError(404, 'NOT_FOUND', 'Tenant no encontrado');
+    }
+    if (await this.repo.isMemberOfTenant(auth.userId, id)) {
+      throw new ApiError(
+        409,
+        'SELF_TENANT_DELETE',
+        'No puedes eliminar un tenant del que eres miembro',
+      );
+    }
+    const members = await this.repo.countMembersOfTenant(id);
+    if (members > 0) {
+      throw new ApiError(
+        409,
+        'TENANT_NOT_EMPTY',
+        'El tenant tiene miembros activos y no se puede eliminar',
+      );
+    }
+    await this.repo.deleteTenantById(id);
+  }
+
+  listPlatformUsers(query: ListUsersQuery): Promise<ListPlatformUsersResponse> {
+    return this.repo.findPlatformUsers(query);
+  }
+
+  async unlockUser(userId: string): Promise<{ id: string; unlocked: boolean }> {
+    const ok = await this.repo.unlockUser(userId);
+    if (!ok) {
+      throw new ApiError(404, 'NOT_FOUND', 'Usuario no encontrado');
+    }
+    return { id: userId, unlocked: true };
   }
 }
