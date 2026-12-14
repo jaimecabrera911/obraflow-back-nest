@@ -23,6 +23,7 @@ import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import {
   ALLOWED_DESIGN_PHOTO_MIME,
   DesignPhotoUploadInterceptor,
+  MAX_DESIGN_PHOTO_BYTES,
   sniffImageMime,
   type UploadedPhoto,
 } from './design-photo-upload.js';
@@ -114,6 +115,11 @@ export class DesignsController {
     const mime = sniffImageMime(file.buffer);
     if (!(ALLOWED_DESIGN_PHOTO_MIME as readonly string[]).includes(mime))
       throw photoIssue('Formato no válido; solo JPEG, PNG o WebP');
+    if (
+      mime !== 'model/gltf-binary' &&
+      file.buffer.length > MAX_DESIGN_PHOTO_BYTES
+    )
+      throw photoIssue('La imagen no puede superar 2 MB');
     return this.service.uploadPhoto(
       auth.tenantId,
       auth.userId,

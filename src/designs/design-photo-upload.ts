@@ -10,13 +10,15 @@ import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { catchError, from, mergeMap, type Observable, throwError } from 'rxjs';
 import { ApiError, validationError } from '../common/http/api-error.js';
 
-/** Tamaño máximo de una foto de diseño (2 MiB, como maxDesignPhotoBytes de Go). */
+/** Tamaño máximo de una foto de diseño (2 MiB) y de un render 3D GLB (15 MiB). */
 export const MAX_DESIGN_PHOTO_BYTES = 2 << 20;
+export const MAX_DESIGN_GLB_BYTES = 15 << 20;
 
 export const ALLOWED_DESIGN_PHOTO_MIME = [
   'image/jpeg',
   'image/png',
   'image/webp',
+  'model/gltf-binary',
 ] as const;
 
 /** Archivo subido en memoria por multer (subconjunto de Express.Multer.File). */
@@ -51,6 +53,8 @@ export function sniffImageMime(data: Uint8Array): string {
     ascii(data, 12, 14) === 'VP'
   )
     return 'image/webp';
+  if (data.length >= 4 && ascii(data, 0, 4) === 'glTF')
+    return 'model/gltf-binary';
   return 'application/octet-stream';
 }
 
@@ -66,7 +70,7 @@ function ascii(data: Uint8Array, from: number, to: number): string {
 @Injectable()
 export class DesignPhotoUploadInterceptor implements NestInterceptor {
   private readonly upload = new (AnyFilesInterceptor({
-    limits: { fileSize: MAX_DESIGN_PHOTO_BYTES },
+    limits: { fileSize: MAX_DESIGN_GLB_BYTES },
   }))() as NestInterceptor;
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {

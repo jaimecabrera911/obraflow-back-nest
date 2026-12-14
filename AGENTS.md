@@ -43,3 +43,18 @@ When a task depends on how the app behaves in production - an error users hit, a
 
 - The Observe MCP server answers those questions directly: errors with their traces and logs, slow operations, jobs, and what a release changed (`find_regressions`, `diff_release`). It is included on the Pro plan and above. In Claude Code: `claude mcp add observe --transport http https://observe-api.nestjs.com/mcp`, and the client opens a browser to approve. Other clients: https://www.observe.nestjs.com/documentation/mcp
 - Without it, the user can open the request or error in the Observe dashboard and click **Copy agent prompt**, which hands over that page's trace, stack and logs as text.
+
+---
+
+## ObraFlow Multi-Tenant & Code Best Practices
+
+1. **Layered Module Architecture (`controller` → `service` → `repository` + `schemas`):**
+   - Controllers handle HTTP routing, pipes (`ZodValidationPipe`, `JsonBodyPipe`), and auth decorators (`@CurrentAuth()`, `@RequirePermissions()`, `@Public()`).
+   - Services enforce domain rules, state transitions, and RBAC checks; Repositories encapsulate SQL queries and transactions without leaking `pg` errors directly (map unique/FK violations to `ApiError`).
+2. **Strict Multi-Tenant Isolation & RBAC:**
+   - Always scope queries and mutations by `auth.tenantId` from `AuthContext`, never trusting a `tenantId` from request body on tenant-scoped endpoints.
+   - Protect every non-public endpoint with `@RequirePermissions(...)` and validate permissions against `PERMISSIONS_CATALOG` in `src/auth/permissions.ts`.
+   - Protect `owner` and self-destructive actions (never demote/deactivate/delete the tenant owner or yourself).
+3. **Validation & Backwards Compatibility:**
+   - Define strict Zod schemas in `*.schemas.ts`, keep omitted fields as `undefined` when optional, and preserve backwards compatibility with existing request/response contracts.
+   - Always verify changes with `npm test`, `npm run lint`, and `npm run build` before finishing a task.
