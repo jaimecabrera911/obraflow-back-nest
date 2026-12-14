@@ -18,6 +18,7 @@ import {
   ResendVerificationSchema,
   ResetPasswordSchema,
   SwitchTenantSchema,
+  UpdateExtendedProfileSchema,
   UpdateProfileSchema,
   VerifyEmailSchema,
 } from './auth.schemas.js';
@@ -31,6 +32,7 @@ import type {
   ResendVerificationBody,
   ResetPasswordBody,
   SwitchTenantBody,
+  UpdateExtendedProfileBody,
   UpdateProfileBody,
   VerifyEmailBody,
 } from './auth.schemas.js';
@@ -86,7 +88,7 @@ export class AuthController {
   @HttpCode(200)
   @Post('login')
   login(@Body(new ZodValidationPipe(LoginSchema)) body: LoginBody) {
-    return this.auth.login(body.email, body.password);
+    return this.auth.login(body.identifier ?? body.email ?? '', body.password);
   }
 
   @Public()
@@ -128,6 +130,24 @@ export class AuthController {
     @Body(new ZodValidationPipe(UpdateProfileSchema)) body: UpdateProfileBody,
   ) {
     return this.auth.updateProfile(auth.userId, body.name);
+  }
+
+  @RequirePermissions()
+  @HttpCode(200)
+  @Get('me/profile')
+  getExtendedProfile(@CurrentAuth() auth: AuthContext) {
+    return this.auth.getExtendedProfile(auth.userId);
+  }
+
+  @RequirePermissions()
+  @HttpCode(200)
+  @Patch('me/profile')
+  updateExtendedProfile(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(UpdateExtendedProfileSchema))
+    body: UpdateExtendedProfileBody,
+  ) {
+    return this.auth.updateExtendedProfile(auth.userId, body);
   }
 
   @RequirePermissions()

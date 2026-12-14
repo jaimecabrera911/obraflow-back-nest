@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   Patch,
+  Post,
   Query,
 } from '@nestjs/common';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
@@ -14,13 +15,19 @@ import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import { JsonBodyPipe } from '../common/validation/json-body.pipe.js';
 import { ParseUuidPipe } from './members.pipes.js';
 import type {
+  CreateMemberBody,
   ListMembersQuery,
+  UpdateMemberProfileBody,
   UpdateMemberRoleBody,
+  UpdateMemberStatusBody,
 } from './members.schemas.js';
 import {
+  CreateMemberSchema,
   ListMembersQuerySchema,
   USER_ID_MESSAGE,
+  UpdateMemberProfileSchema,
   UpdateMemberRoleSchema,
+  UpdateMemberStatusSchema,
 } from './members.schemas.js';
 import { MembersService } from './members.service.js';
 
@@ -36,6 +43,56 @@ export class MembersController {
     query: ListMembersQuery,
   ) {
     return this.service.listMembers(auth, query);
+  }
+
+  @RequirePermissions('members.invite')
+  @Post()
+  createMember(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new JsonBodyPipe(CreateMemberSchema)) body: CreateMemberBody,
+  ) {
+    return this.service.createMember(auth, body);
+  }
+
+  @HttpCode(200)
+  @RequirePermissions('members.invite')
+  @Post(':userId/send-password-reset')
+  sendPasswordReset(
+    @CurrentAuth() auth: AuthContext,
+    @Param('userId', new ParseUuidPipe(USER_ID_MESSAGE)) userId: string,
+  ) {
+    return this.service.sendMemberPasswordReset(auth, userId);
+  }
+
+  @RequirePermissions('members.view')
+  @Get(':userId')
+  getMember(
+    @CurrentAuth() auth: AuthContext,
+    @Param('userId', new ParseUuidPipe(USER_ID_MESSAGE)) userId: string,
+  ) {
+    return this.service.getMemberProfile(auth, userId);
+  }
+
+  @RequirePermissions('members.invite')
+  @Patch(':userId/profile')
+  updateMemberProfile(
+    @CurrentAuth() auth: AuthContext,
+    @Param('userId', new ParseUuidPipe(USER_ID_MESSAGE)) userId: string,
+    @Body(new JsonBodyPipe(UpdateMemberProfileSchema))
+    body: UpdateMemberProfileBody,
+  ) {
+    return this.service.updateMemberProfile(auth, userId, body);
+  }
+
+  @RequirePermissions('members.invite')
+  @Patch(':userId/status')
+  updateMemberStatus(
+    @CurrentAuth() auth: AuthContext,
+    @Param('userId', new ParseUuidPipe(USER_ID_MESSAGE)) userId: string,
+    @Body(new JsonBodyPipe(UpdateMemberStatusSchema))
+    body: UpdateMemberStatusBody,
+  ) {
+    return this.service.updateMemberStatus(auth, userId, body.activo);
   }
 
   @RequirePermissions('members.update_role')

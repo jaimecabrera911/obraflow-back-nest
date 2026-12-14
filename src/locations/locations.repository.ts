@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
-import type { City, Department } from './locations.types.js';
+import type { City, Department, DocumentTypeItem } from './locations.types.js';
 
 @Injectable()
 export class LocationsRepository {
@@ -35,5 +35,12 @@ export class LocationsRepository {
       [cityId, departmentId],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async listDocumentTypes(): Promise<DocumentTypeItem[]> {
+    const { rows } = await this.db.query<DocumentTypeItem>(
+      'SELECT code, name FROM document_type WHERE is_active = true ORDER BY name ASC',
+    );
+    return rows;
   }
 }

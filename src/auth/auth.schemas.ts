@@ -74,15 +74,28 @@ export const ResendVerificationSchema = z.object({
 });
 export type ResendVerificationBody = z.infer<typeof ResendVerificationSchema>;
 
-export const LoginSchema = z.object({
-  email: emailField(),
-  password: z
-    .string({ error: PASSWORD_REQUIRED })
-    .refine(
-      (value) => value !== '' && runeCount(value) <= 128,
-      PASSWORD_REQUIRED,
-    ),
-});
+export const LoginSchema = z
+  .object({
+    identifier: z
+      .string({ error: 'Ingresa tu correo, documento o celular' })
+      .trim()
+      .min(2, 'Ingresa tu correo, documento o celular')
+      .max(120, 'Identificador demasiado largo')
+      .transform((v) => (v.includes('@') ? v.toLowerCase() : v))
+      .optional(),
+    email: emailField().optional(),
+    password: z
+      .string({ error: PASSWORD_REQUIRED })
+      .refine(
+        (value) => value !== '' && runeCount(value) <= 128,
+        PASSWORD_REQUIRED,
+      ),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.identifier && data.email === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['email'], message: EMAIL_INVALID });
+    }
+  });
 export type LoginBody = z.infer<typeof LoginSchema>;
 
 export const RefreshSchema = z.object({
@@ -129,6 +142,32 @@ export const UpdateProfileSchema = z.strictObject(
 );
 export type UpdateProfileBody = z.infer<typeof UpdateProfileSchema>;
 
+const optProfileText = (max = 120) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : null));
+
+export const UpdateExtendedProfileSchema = z.object({
+  primerNombre: z.string().trim().min(2, 'El primer nombre debe tener al menos 2 caracteres').max(60),
+  segundoNombre: optProfileText(60),
+  primerApellido: z.string().trim().min(2, 'El primer apellido debe tener al menos 2 caracteres').max(60),
+  segundoApellido: optProfileText(60),
+  tipoDocumento: optProfileText(20),
+  numeroDocumento: optProfileText(30),
+  razonSocial: optProfileText(150),
+  telefono: optProfileText(30),
+  matriculaProfesional: optProfileText(80),
+  especialidad: optProfileText(120),
+  departamentoId: optProfileText(64),
+  ciudadId: optProfileText(64),
+  direccion: optProfileText(200),
+  firmaUrl: optProfileText(500),
+});
+export type UpdateExtendedProfileBody = z.infer<typeof UpdateExtendedProfileSchema>;
+
 export const ChangePasswordSchema = z.object({
   currentPassword: z
     .string({ error: CURRENT_PASSWORD_REQUIRED })
@@ -145,8 +184,19 @@ export const ForgotPasswordSchema = z.object({
 });
 export type ForgotPasswordBody = z.infer<typeof ForgotPasswordSchema>;
 
-export const ResetPasswordSchema = z.object({
-  token: tokenField(TOKEN_REQUIRED),
-  password: newPasswordField,
-});
+export const ResetPasswordSchema = z.preprocess(
+  (raw) => {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      if (obj.password === undefined && obj.newPassword !== undefined) {
+        return { ...obj, password: obj.newPassword };
+      }
+    }
+    return raw;
+  },
+  z.object({
+    token: tokenField(TOKEN_REQUIRED),
+    password: newPasswordField,
+  }),
+);
 export type ResetPasswordBody = z.infer<typeof ResetPasswordSchema>;

@@ -79,10 +79,22 @@ export class InvitationsController {
     body: AcceptInvitationBodyInput,
     @Res() res: Response,
   ): Promise<void> {
+    const computedName =
+      body.name ??
+      ([
+        body.primerNombre,
+        body.segundoNombre,
+        body.primerApellido,
+        body.segundoApellido,
+      ]
+        .filter((v): v is string => Boolean(v))
+        .join(' ') ||
+        null);
     const result = await this.service.acceptInvitation(
       body.token,
-      body.name,
+      computedName,
       body.password,
+      body,
     );
     if (result.status === 'created') {
       res.status(201).json(result.session);

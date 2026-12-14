@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseUuid } from '../common/http/helpers.js';
+import { parseUuid, validateEmail } from '../common/http/helpers.js';
 
 /** Mensajes literales de members.go. */
 export const JSON_INVALID_MESSAGE = 'JSON inválido';
@@ -88,6 +88,71 @@ export const ListMembersQuerySchema = z.object({
 
 export type ListMembersQuery = z.output<typeof ListMembersQuerySchema>;
 
+export const DOCUMENT_TYPES = ['CC', 'CE', 'NIT', 'PASAPORTE', 'TI'] as const;
+
+const optionalTrimmed = (max = 120) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : null));
+
+export const CreateMemberSchema = z
+  .object({
+    primerNombre: z
+      .string({ error: 'El primer nombre es obligatorio' })
+      .trim()
+      .min(2, 'El primer nombre debe tener al menos 2 caracteres')
+      .max(60),
+    segundoNombre: optionalTrimmed(60),
+    primerApellido: z
+      .string({ error: 'El primer apellido es obligatorio' })
+      .trim()
+      .min(2, 'El primer apellido debe tener al menos 2 caracteres')
+      .max(60),
+    segundoApellido: optionalTrimmed(60),
+    tipoDocumento: z
+      .string({ error: 'El tipo de documento es obligatorio' })
+      .trim()
+      .min(1, 'El tipo de documento es obligatorio')
+      .max(20, 'Tipo de documento inválido'),
+    numeroDocumento: z
+      .string({ error: 'El número de documento es obligatorio' })
+      .trim()
+      .min(4, 'El número de documento debe tener al menos 4 caracteres')
+      .max(30),
+    razonSocial: optionalTrimmed(150),
+    email: z
+      .string()
+      .trim()
+      .nullish()
+      .transform((raw, ctx) => {
+        if (!raw) return null;
+        const normalized = validateEmail(raw);
+        if (normalized === null) {
+          ctx.addIssue({ code: 'custom', message: 'Email inválido' });
+          return z.NEVER;
+        }
+        return normalized;
+      }),
+    telefono: optionalTrimmed(30),
+    roleId: z
+      .string({ error: ROLE_ID_MESSAGE })
+      .transform((val) => parseUuid(val, ROLE_ID_MESSAGE)),
+    matriculaProfesional: optionalTrimmed(80),
+    especialidad: optionalTrimmed(120),
+    departamentoId: optionalTrimmed(64),
+    ciudadId: optionalTrimmed(64),
+    direccion: optionalTrimmed(200),
+    firmaUrl: optionalTrimmed(500),
+    activo: z.boolean().optional().default(true),
+    sendInvitation: z.boolean().optional().default(true),
+  })
+  .strict();
+
+export type CreateMemberBody = z.output<typeof CreateMemberSchema>;
+
 /**
  * PATCH /members/:userId. Go: DecodeJSON no estricto y luego ParseUUID(roleId) con path "roleId".
  * Ausente o null es "" y falla como UUID inválido. Un tipo incorrecto da "JSON inválido"
@@ -111,3 +176,66 @@ export const UpdateMemberRoleSchema = z.object(
 );
 
 export type UpdateMemberRoleBody = z.output<typeof UpdateMemberRoleSchema>;
+
+export const UpdateMemberProfileSchema = z
+  .object({
+    primerNombre: z
+      .string({ error: 'El primer nombre es obligatorio' })
+      .trim()
+      .min(2, 'El primer nombre debe tener al menos 2 caracteres')
+      .max(60),
+    segundoNombre: optionalTrimmed(60),
+    primerApellido: z
+      .string({ error: 'El primer apellido es obligatorio' })
+      .trim()
+      .min(2, 'El primer apellido debe tener al menos 2 caracteres')
+      .max(60),
+    segundoApellido: optionalTrimmed(60),
+    tipoDocumento: z
+      .string({ error: 'El tipo de documento es obligatorio' })
+      .trim()
+      .min(1, 'El tipo de documento es obligatorio')
+      .max(20, 'Tipo de documento inválido'),
+    numeroDocumento: z
+      .string({ error: 'El número de documento es obligatorio' })
+      .trim()
+      .min(4, 'El número de documento debe tener al menos 4 caracteres')
+      .max(30),
+    razonSocial: optionalTrimmed(150),
+    email: z
+      .string()
+      .trim()
+      .nullish()
+      .transform((raw, ctx) => {
+        if (!raw) return null;
+        const normalized = validateEmail(raw);
+        if (normalized === null) {
+          ctx.addIssue({ code: 'custom', message: 'Email inválido' });
+          return z.NEVER;
+        }
+        return normalized;
+      }),
+    telefono: optionalTrimmed(30),
+    roleId: z
+      .string({ error: ROLE_ID_MESSAGE })
+      .transform((val) => parseUuid(val, ROLE_ID_MESSAGE))
+      .optional(),
+    matriculaProfesional: optionalTrimmed(80),
+    especialidad: optionalTrimmed(120),
+    departamentoId: optionalTrimmed(64),
+    ciudadId: optionalTrimmed(64),
+    direccion: optionalTrimmed(200),
+    firmaUrl: optionalTrimmed(500),
+    activo: z.boolean().optional(),
+  })
+  .strict();
+
+export type UpdateMemberProfileBody = z.output<typeof UpdateMemberProfileSchema>;
+
+export const UpdateMemberStatusSchema = z
+  .object({
+    activo: z.boolean({ error: 'El estado activo debe ser booleano' }),
+  })
+  .strict();
+
+export type UpdateMemberStatusBody = z.output<typeof UpdateMemberStatusSchema>;

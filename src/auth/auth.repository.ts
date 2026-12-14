@@ -12,7 +12,9 @@ import type {
   RotateRefreshResult,
   UserAuthRecord,
   UserProfileRecord,
+  ExtendedProfileRecord,
 } from './auth.types.js';
+import type { UpdateExtendedProfileBody } from './auth.schemas.js';
 
 const VERIFICATION_TYPE = 'email_verification';
 const PASSWORD_RESET_TYPE = 'password_reset';
@@ -23,19 +25,20 @@ const LOCK_DURATION_MS = 15 * 60_000;
 
 type UserRow = {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
   password_hash: string;
   email_verified_at: string | null;
   failed_login_attempts: number;
   locked_until: string | null;
   last_tenant_id: string | null;
+  activo?: boolean;
 };
 
 type ProfileRow = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   is_platform_admin: boolean;
 };
 
@@ -269,15 +272,17 @@ export class AuthRepository {
     return row === null ? null : toProfile(row);
   }
 
-  async findByEmail(email: string): Promise<UserAuthRecord | null> {
+  async findByEmail(identifier: string): Promise<UserAuthRecord | null> {
     const row =
       (
         await this.db.query<UserRow>(
           `
-			SELECT id, email, name, password_hash, email_verified_at, failed_login_attempts, locked_until, last_tenant_id
-			FROM users WHERE email = $1
+			SELECT id, email, name, password_hash, email_verified_at, failed_login_attempts, locked_until, last_tenant_id, activo
+			FROM users
+			WHERE email = $1 OR numero_documento = $1 OR telefono = $1
+			LIMIT 1
 		`,
-          [email],
+          [identifier],
         )
       ).rows[0] ?? null;
     if (row === null) return null;
@@ -290,6 +295,7 @@ export class AuthRepository {
       failedLoginAttempts: row.failed_login_attempts,
       lockedUntil: parseTsOrNull(row.locked_until),
       lastTenantId: row.last_tenant_id,
+      activo: row.activo ?? true,
     };
   }
 
@@ -664,6 +670,126 @@ export class AuthRepository {
       throw new ApiError(401, 'TOKEN_INVALID', 'La sesión no es válida');
     }
     return toProfile(row);
+  }
+
+  async findExtendedProfileById(
+    userId: string,
+  ): Promise<ExtendedProfileRecord | null> {
+    const row = (
+      await this.db.query<{
+        id: string;
+        name: string;
+        email: string | null;
+        is_platform_admin: boolean;
+        primer_nombre: string | null;
+        segundo_nombre: string | null;
+        primer_apellido: string | null;
+        segundo_apellido: string | null;
+        tipo_documento: string | null;
+        numero_documento: string | null;
+        razon_social: string | null;
+        telefono: string | null;
+        matricula_profesional: string | null;
+        especialidad: string | null;
+        departamento_id: string | null;
+        ciudad_id: string | null;
+        direccion: string | null;
+        firma_url: string | null;
+      }>(
+        `
+        SELECT id, name, email, is_platform_admin,
+               primer_nombre, segundo_nombre, primer_apellido, segundo_apellido,
+               tipo_documento, numero_documento, razon_social, telefono,
+               matricula_profesional, especialidad, departamento_id, ciudad_id,
+               direccion, firma_url
+        FROM users WHERE id = $1
+      `,
+        [userId],
+      )
+    ).rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      isPlatformAdmin: row.is_platform_admin,
+      primerNombre: row.primer_nombre,
+      segundoNombre: row.segundo_nombre,
+      primerApellido: row.primer_apellido,
+      segundoApellido: row.segundo_apellido,
+      tipoDocumento: row.tipo_documento,
+      numeroDocumento: row.numero_documento,
+      razonSocial: row.razon_social,
+      telefono: row.telefono,
+      matriculaProfesional: row.matricula_profesional,
+      especialidad: row.especialidad,
+      departamentoId: row.departamento_id,
+      ciudadId: row.ciudad_id,
+      direccion: row.direccion,
+      firmaUrl: row.firma_url,
+    };
+  }
+
+  async updateExtendedProfile(
+    userId: string,
+    body: UpdateExtendedProfileBody,
+    fullName: string,
+  ): Promise<ExtendedProfileRecord> {
+    try {
+      await this.db.query(
+        `
+        UPDATE users SET
+          name = $1,
+          primer_nombre = $2,
+          segundo_nombre = $3,
+          primer_apellido = $4,
+          segundo_apellido = $5,
+          tipo_documento = $6,
+          numero_documento = $7,
+          razon_social = $8,
+          telefono = $9,
+          matricula_profesional = $10,
+          especialidad = $11,
+          departamento_id = $12,
+          ciudad_id = $13,
+          direccion = $14,
+          firma_url = $15,
+          updated_at = $16
+        WHERE id = $17
+      `,
+        [
+          fullName,
+          body.primerNombre,
+          body.segundoNombre,
+          body.primerApellido,
+          body.segundoApellido,
+          body.tipoDocumento,
+          body.numeroDocumento,
+          body.razonSocial,
+          body.telefono,
+          body.matriculaProfesional,
+          body.especialidad,
+          body.departamentoId,
+          body.ciudadId,
+          body.direccion,
+          body.firmaUrl,
+          new Date(),
+          userId,
+        ],
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ApiError(
+          409,
+          'CONFLICT',
+          'Ya existe un usuario con ese documento o teléfono',
+        );
+      }
+      throw err;
+    }
+    const updated = await this.findExtendedProfileById(userId);
+    if (!updated) throw new ApiError(401, 'TOKEN_INVALID', 'La sesión no es válida');
+    return updated;
   }
 
   async changePassword(input: {

@@ -64,45 +64,74 @@ export class MailService {
     recipient: MailRecipient,
     token: string,
   ): Promise<void> {
-    await this.deliver('No se pudo enviar la recuperación', recipient.email, {
-      toName: recipient.name,
-      toEmail: recipient.email,
-      subject: 'Restablece tu contraseña en ObraFlow',
-      template: 'reset-password',
-      data: {
-        Name: recipient.name,
-        URL: `${this.config.appUrl}/restablecer-password?token=${token}`,
+    await this.sendPasswordResetEmailWithStatus(recipient, token);
+  }
+
+  /** Igual que sendPasswordResetEmail, devolviendo si el envío SMTP tuvo éxito y la URL generada. */
+  async sendPasswordResetEmailWithStatus(
+    recipient: MailRecipient,
+    token: string,
+  ): Promise<{ sent: boolean; url: string }> {
+    const url = `${this.config.appUrl}/restablecer-password?token=${token}`;
+    const sent = await this.deliver(
+      'No se pudo enviar la recuperación',
+      recipient.email,
+      {
+        toName: recipient.name,
+        toEmail: recipient.email,
+        subject: 'Restablece tu contraseña en ObraFlow',
+        template: 'reset-password',
+        data: {
+          Name: recipient.name,
+          URL: url,
+        },
       },
-    });
+    );
+    return { sent: sent && this.config.mailTransport === 'smtp', url };
   }
 
   /** Invitación a una empresa. Enlace: APP_URL/invitaciones/<token>. Sin nombre de destinatario. */
   async sendInvitationEmail(input: InvitationEmailInput): Promise<void> {
-    await this.deliver('No se pudo enviar correo de invitación', input.email, {
-      toEmail: input.email,
-      subject: `Invitación a unirte a ${input.tenantName} en ObraFlow`,
-      template: 'invitation',
-      data: {
-        TenantName: input.tenantName,
-        RoleName: input.roleName,
-        URL: `${this.config.appUrl}/invitaciones/${input.token}`,
+    await this.sendInvitationEmailWithStatus(input);
+  }
+
+  /** Igual que sendInvitationEmail, devolviendo si el envío tuvo éxito y la URL generada. */
+  async sendInvitationEmailWithStatus(
+    input: InvitationEmailInput,
+  ): Promise<{ sent: boolean; url: string }> {
+    const url = `${this.config.appUrl}/invitaciones/${input.token}`;
+    const sent = await this.deliver(
+      'No se pudo enviar correo de invitación',
+      input.email,
+      {
+        toEmail: input.email,
+        subject: `Invitación a unirte a ${input.tenantName} en ObraFlow`,
+        template: 'invitation',
+        data: {
+          TenantName: input.tenantName,
+          RoleName: input.roleName,
+          URL: url,
+        },
       },
-    });
+    );
+    return { sent: sent && this.config.mailTransport === 'smtp', url };
   }
 
   private async deliver(
     failure: string,
     email: string,
     message: MailMessage,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       await this.transport.send(message);
+      return true;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.error(
         `${failure} email=${email} error=${reason}`,
         error instanceof Error ? error.stack : undefined,
       );
+      return false;
     }
   }
 }

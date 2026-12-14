@@ -6,6 +6,7 @@ import { hashPassword } from '../crypto/argon2.js';
 import { createOpaqueToken } from '../crypto/tokens.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { DbTx } from '../database/transaction.js';
+import type { AcceptInvitationBodyInput } from './invitations.schemas.js';
 import type {
   AcceptRepoResult,
   InvitationResponse,
@@ -214,6 +215,7 @@ export class InvitationsRepository {
     tokenHash: string,
     name: string | null | undefined,
     password: string | null | undefined,
+    profile?: Partial<AcceptInvitationBodyInput>,
   ): Promise<AcceptRepoResult> {
     return this.db.transaction(async (tx) => {
       const { rows } = await tx.query<InvitationLockRow>(
@@ -274,6 +276,7 @@ export class InvitationsRepository {
           now,
           name,
           password,
+          profile,
         );
       }
       return this.acceptForExistingUser(tx, inv, tenant.name, existing.id, now);
@@ -289,6 +292,7 @@ export class InvitationsRepository {
     now: Date,
     name: string | null | undefined,
     password: string | null | undefined,
+    profile?: Partial<AcceptInvitationBodyInput>,
   ): Promise<AcceptRepoResult> {
     if (
       typeof name !== 'string' ||
@@ -304,18 +308,56 @@ export class InvitationsRepository {
     }
     const passwordHash = await hashPassword(password);
 
-    const created = one(
-      (
-        await tx.query<{ id: string }>(
-          `
-			INSERT INTO users (name, email, password_hash, email_verified_at, last_tenant_id)
-			VALUES ($1, $2, $3, $4, $5)
+    let created: { id: string };
+    try {
+      created = one(
+        (
+          await tx.query<{ id: string }>(
+            `
+			INSERT INTO users (
+        name, email, password_hash, email_verified_at, last_tenant_id,
+        primer_nombre, segundo_nombre, primer_apellido, segundo_apellido,
+        tipo_documento, numero_documento, razon_social, telefono,
+        matricula_profesional, especialidad, departamento_id, ciudad_id,
+        direccion, firma_url
+      )
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 			RETURNING id
 		`,
-          [name.trim(), inv.email, passwordHash, now, inv.tenant_id],
-        )
-      ).rows,
-    );
+            [
+              name.trim(),
+              inv.email,
+              passwordHash,
+              now,
+              inv.tenant_id,
+              profile?.primerNombre ?? null,
+              profile?.segundoNombre ?? null,
+              profile?.primerApellido ?? null,
+              profile?.segundoApellido ?? null,
+              profile?.tipoDocumento ?? null,
+              profile?.numeroDocumento ?? null,
+              profile?.razonSocial ?? null,
+              profile?.telefono ?? null,
+              profile?.matriculaProfesional ?? null,
+              profile?.especialidad ?? null,
+              profile?.departamentoId ?? null,
+              profile?.ciudadId ?? null,
+              profile?.direccion ?? null,
+              profile?.firmaUrl ?? null,
+            ],
+          )
+        ).rows,
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ApiError(
+          409,
+          'CONFLICT',
+          'Ya existe un usuario con ese documento o teléfono',
+        );
+      }
+      throw err;
+    }
 
     await tx.query(
       `

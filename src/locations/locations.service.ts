@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { LocationsRepository } from './locations.repository.js';
-import type { City, Department } from './locations.types.js';
+import type { City, Department, DocumentTypeItem } from './locations.types.js';
 
 @Injectable()
 export class LocationsService {
@@ -13,6 +13,10 @@ export class LocationsService {
 
   listCities(departmentId: string): Promise<City[]> {
     return this.repo.listCities(departmentId);
+  }
+
+  listDocumentTypes(): Promise<DocumentTypeItem[]> {
+    return this.repo.listDocumentTypes();
   }
 
   async ensureCityBelongsToDepartment(

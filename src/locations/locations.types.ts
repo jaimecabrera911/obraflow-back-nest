@@ -8,3 +8,8 @@ export interface City {
   departmentId: string;
   name: string;
 }
+
+export interface DocumentTypeItem {
+  code: string;
+  name: string;
+}

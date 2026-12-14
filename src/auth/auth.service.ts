@@ -8,7 +8,9 @@ import { JwtManager } from '../crypto/jwt.js';
 import { MailService } from '../mail/mail.service.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { AuthRepository } from './auth.repository.js';
+import type { UpdateExtendedProfileBody } from './auth.schemas.js';
 import type {
+  ExtendedProfileRecord,
   MembershipInfo,
   ProfileResponse,
   SessionResponse,
@@ -113,6 +115,10 @@ export class AuthService {
     }
 
     if (!user) throw invalidCredentials();
+
+    if (user.activo === false) {
+      throw new ApiError(403, 'ACCOUNT_DISABLED', 'Tu cuenta está desactivada');
+    }
 
     if (user.emailVerifiedAt === null) {
       throw new ApiError(
@@ -303,6 +309,29 @@ export class AuthService {
     name: string,
   ): Promise<{ user: UserProfileRecord }> {
     return { user: await this.repo.updateProfile(userId, name) };
+  }
+
+  async getExtendedProfile(userId: string): Promise<ExtendedProfileRecord> {
+    const profile = await this.repo.findExtendedProfileById(userId);
+    if (!profile) {
+      throw new ApiError(401, 'TOKEN_INVALID', 'La sesión no es válida');
+    }
+    return profile;
+  }
+
+  updateExtendedProfile(
+    userId: string,
+    body: UpdateExtendedProfileBody,
+  ): Promise<ExtendedProfileRecord> {
+    const fullName = [
+      body.primerNombre,
+      body.segundoNombre,
+      body.primerApellido,
+      body.segundoApellido,
+    ]
+      .filter((p): p is string => Boolean(p && p.trim().length > 0))
+      .join(' ');
+    return this.repo.updateExtendedProfile(userId, body, fullName);
   }
 
   async changePassword(

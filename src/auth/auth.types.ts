@@ -45,20 +45,38 @@ export type RotateRefreshResult =
 
 export interface UserAuthRecord {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
   passwordHash: string;
   emailVerifiedAt: Date | null;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
   lastTenantId: string | null;
+  activo?: boolean;
 }
 
 export interface UserProfileRecord {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   isPlatformAdmin: boolean;
+}
+
+export interface ExtendedProfileRecord extends UserProfileRecord {
+  primerNombre: string | null;
+  segundoNombre: string | null;
+  primerApellido: string | null;
+  segundoApellido: string | null;
+  tipoDocumento: string | null;
+  numeroDocumento: string | null;
+  razonSocial: string | null;
+  telefono: string | null;
+  matriculaProfesional: string | null;
+  especialidad: string | null;
+  departamentoId: string | null;
+  ciudadId: string | null;
+  direccion: string | null;
+  firmaUrl: string | null;
 }
 
 export interface ActiveTenantSession {

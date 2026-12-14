@@ -61,11 +61,35 @@ const passwordField = z
   .nullable()
   .optional();
 
+const optText = (max = 120) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) =>
+      v === undefined ? undefined : v && v.length > 0 ? v : null,
+    );
+
 /** POST /invitations/accept (público). */
 export const AcceptInvitationBody = z.object({
   token: tokenField,
   name: nameField,
   password: passwordField,
+  primerNombre: optText(60),
+  segundoNombre: optText(60),
+  primerApellido: optText(60),
+  segundoApellido: optText(60),
+  tipoDocumento: optText(20),
+  numeroDocumento: optText(30),
+  razonSocial: optText(150),
+  telefono: optText(30),
+  matriculaProfesional: optText(80),
+  especialidad: optText(120),
+  departamentoId: optText(64),
+  ciudadId: optText(64),
+  direccion: optText(200),
+  firmaUrl: optText(500),
 });
 export type AcceptInvitationBodyInput = z.infer<typeof AcceptInvitationBody>;
 

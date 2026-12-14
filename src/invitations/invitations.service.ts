@@ -6,6 +6,7 @@ import { JwtManager } from '../crypto/jwt.js';
 import { MailService } from '../mail/mail.service.js';
 import type { AuthContext } from '../security/auth-context.js';
 import type { SessionResponse } from '../auth/auth.types.js';
+import type { AcceptInvitationBodyInput } from './invitations.schemas.js';
 import { InvitationsRepository } from './invitations.repository.js';
 import type {
   AcceptResult,
@@ -104,11 +105,13 @@ export class InvitationsService {
     token: string,
     name: string | null | undefined,
     password: string | null | undefined,
+    profile?: Partial<AcceptInvitationBodyInput>,
   ): Promise<AcceptResult> {
     const res = await this.repo.acceptInvitation(
       sha256Hex(token),
       name,
       password,
+      profile,
     );
 
     if (res.branch === 'existing') {
