@@ -238,7 +238,7 @@ export class BudgetsRepository {
 		    chapters = $14::jsonb,
 		    signature = $15::jsonb,
 		    updated_at = $16
-		WHERE id = $17 AND tenant_id = $18
+		WHERE id = $17 AND tenant_id = $18 AND status NOT IN ('approved', 'frozen')
 		RETURNING ${SELECT_COLS}`,
       [
         input.dealId,
@@ -266,7 +266,7 @@ export class BudgetsRepository {
 
   async delete(id: string, tenantId: string): Promise<boolean> {
     const result = await this.db.query(
-      'DELETE FROM budgets WHERE id = $1 AND tenant_id = $2',
+      "DELETE FROM budgets WHERE id = $1 AND tenant_id = $2 AND status NOT IN ('approved', 'frozen')",
       [id, tenantId],
     );
     return (result.rowCount ?? 0) > 0;

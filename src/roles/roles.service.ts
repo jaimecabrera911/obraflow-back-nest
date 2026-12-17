@@ -105,6 +105,12 @@ const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
     scope: 'TENANT',
   },
   {
+    group: 'timeclock',
+    name: 'Reloj de horas',
+    description: 'Registro, aprobación y costo de horas de mano de obra',
+    scope: 'TENANT',
+  },
+  {
     group: 'dailylogs',
     name: 'Bitácora',
     description: 'Bitácora diaria de obra y reportes',

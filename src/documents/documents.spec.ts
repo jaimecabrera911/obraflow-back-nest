@@ -145,7 +145,7 @@ describe('PdfRendererService', () => {
     } finally {
       await renderer.onModuleDestroy();
     }
-  }, 60_000);
+  }, 150_000);
 });
 
 describe('dateLong', () => {

@@ -177,6 +177,21 @@ export const PERMISSIONS_CATALOG = [
     description: 'Crear, editar, mover y eliminar tareas del cronograma',
   },
   {
+    key: 'timeclock.clock',
+    group: 'timeclock',
+    description: 'Marcar entrada y salida en las obras asignadas',
+  },
+  {
+    key: 'timeclock.approve',
+    group: 'timeclock',
+    description: 'Revisar, corregir y aprobar horas de las obras',
+  },
+  {
+    key: 'timeclock.costs.view',
+    group: 'timeclock',
+    description: 'Ver y editar costos por hora y el costo de mano de obra',
+  },
+  {
     key: 'dailylogs.view',
     group: 'dailylogs',
     description: 'Ver y registrar entradas y fotos de bitácora diaria',
@@ -229,6 +244,7 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
       'costing.view',
       'schedule.view',
       'dailylogs.view',
+      'timeclock.clock',
     ],
   },
 ];

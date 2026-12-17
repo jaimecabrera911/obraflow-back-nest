@@ -51,16 +51,25 @@ export class BudgetsService {
   ): Promise<Budget> {
     await this.assertDealExists(input.dealId, tenantId);
     const budget = await this.repo.update(id, tenantId, input);
-    if (!budget)
-      throw new ApiError(404, 'NOT_FOUND', 'El presupuesto no existe');
+    if (!budget) throw await this.notUpdatable(id, tenantId);
     await this.repo.ensureProjectForApprovedBudget(tenantId, budget);
     return budget;
   }
 
   async delete(tenantId: string, id: string): Promise<void> {
     const deleted = await this.repo.delete(id, tenantId);
-    if (!deleted)
-      throw new ApiError(404, 'NOT_FOUND', 'El presupuesto no existe');
+    if (!deleted) throw await this.notUpdatable(id, tenantId);
+  }
+
+  /** RN-004: un presupuesto aprobado y firmado queda congelado; el repositorio no lo toca y aquí se explica por qué. */
+  private async notUpdatable(id: string, tenantId: string): Promise<ApiError> {
+    return (await this.repo.findById(id, tenantId))
+      ? new ApiError(
+          409,
+          'BUDGET_LOCKED',
+          'El presupuesto está aprobado y firmado; los cambios requieren una orden de cambio',
+        )
+      : new ApiError(404, 'NOT_FOUND', 'El presupuesto no existe');
   }
 
   private async assertDealExists(

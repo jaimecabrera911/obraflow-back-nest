@@ -314,7 +314,8 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
 
   it('update inexistente -> 404', async () => {
     const { db, query } = fakeDb();
-    query.mockResolvedValueOnce(rows([]));
+    query.mockResolvedValueOnce(rows([])); // UPDATE
+    query.mockResolvedValueOnce(rows([])); // findById
     const body = {
       title: 'Cocina v2',
       clientName: 'Mariana',
@@ -330,9 +331,25 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
     query.mockResolvedValueOnce(rows([], 1));
     await expect(build(db).delete(auth, BUDGET_ID)).resolves.toBeUndefined();
     query.mockResolvedValueOnce(rows([], 0));
+    query.mockResolvedValueOnce(rows([])); // findById
     const error = await errorOf(() => build(db).delete(auth, BUDGET_ID));
     expect(error.getStatus()).toBe(404);
     expect(error.message).toBe('El presupuesto no existe');
+  });
+
+  it('RN-004: aprobado y firmado no se edita ni se elimina -> 409 BUDGET_LOCKED', async () => {
+    const { db, query } = fakeDb();
+    query.mockResolvedValueOnce(rows([])); // UPDATE no toca filas aprobadas
+    query.mockResolvedValueOnce(rows([budgetRow({ status: 'approved' })])); // findById
+    const body = { title: 'Cocina v3', clientName: 'Mariana' };
+    const err = await errorOf(() => build(db).update(auth, BUDGET_ID, body as never));
+    expect(err.getStatus()).toBe(409);
+    expect((err as { code?: string }).code).toBe('BUDGET_LOCKED');
+
+    query.mockResolvedValueOnce(rows([], 0)); // DELETE
+    query.mockResolvedValueOnce(rows([budgetRow({ status: 'frozen' })])); // findById
+    const del = await errorOf(() => build(db).delete(auth, BUDGET_ID));
+    expect(del.getStatus()).toBe(409);
   });
 });
 
