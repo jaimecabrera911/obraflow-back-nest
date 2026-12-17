@@ -1,4 +1,7 @@
+import { Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { StoredFileRow } from '../storage/file-store.service.js';
+import { FileStore } from '../storage/file-store.service.js';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { escapeLike, isoUtc } from '../common/http/helpers.js';
@@ -91,7 +94,10 @@ function toPhoto(row: PhotoRow, designId: string): DesignPhoto {
 
 @Injectable()
 export class DesignsRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly files?: FileStore,
+  ) {}
 
   async dealExistsForTenant(
     dealId: string,
@@ -223,12 +229,14 @@ export class DesignsRepository {
     contentType: string,
     data: Buffer,
   ): Promise<DesignPhoto> {
+    const key = this.files ? `${tenantId}/designs/${designId}/${randomUUID()}` : null;
+    if (key) await this.files?.save(key, data, contentType);
     const { rows } = await this.db.query<PhotoRow>(
       `
-		INSERT INTO design_photos (tenant_id, design_id, content_type, file_size, image_data, created_by, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO design_photos (tenant_id, design_id, content_type, file_size, image_data, storage_key, created_by, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, design_id, content_type, file_size, created_at`,
-      [tenantId, designId, contentType, data.length, data, userId, new Date()],
+      [tenantId, designId, contentType, data.length, key ? null : data, key, userId, new Date()],
     );
     return toPhoto(rows[0], designId);
   }
@@ -238,19 +246,15 @@ export class DesignsRepository {
     photoId: string,
     tenantId: string,
   ): Promise<DesignPhotoFile | null> {
-    const { rows } = await this.db.query<{
-      content_type: string;
-      image_data: Buffer;
-    }>(
+    const { rows } = await this.db.query<StoredFileRow>(
       `
-		SELECT content_type, image_data
+		SELECT content_type, image_data, storage_key
 		FROM design_photos
 		WHERE id = $1 AND design_id = $2 AND tenant_id = $3`,
       [photoId, designId, tenantId],
     );
-    return rows[0]
-      ? { contentType: rows[0].content_type, data: rows[0].image_data }
-      : null;
+    if (this.files) return this.files.resolve(rows[0]);
+    return rows[0]?.image_data ? { contentType: rows[0].content_type, data: rows[0].image_data } : null;
   }
 
   async deletePhoto(
@@ -258,12 +262,14 @@ export class DesignsRepository {
     photoId: string,
     tenantId: string,
   ): Promise<boolean> {
-    const result = await this.db.query(
+    const result = await this.db.query<{ storage_key: string | null }>(
       `
 		DELETE FROM design_photos
-		WHERE id = $1 AND design_id = $2 AND tenant_id = $3`,
+		WHERE id = $1 AND design_id = $2 AND tenant_id = $3
+		RETURNING storage_key`,
       [photoId, designId, tenantId],
     );
+    await this.files?.remove(result.rows?.[0]?.storage_key);
     return (result.rowCount ?? 0) > 0;
   }
 }

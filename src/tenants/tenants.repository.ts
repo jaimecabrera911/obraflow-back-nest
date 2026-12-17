@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { FileStore } from '../storage/file-store.service.js';
 import { ApiError } from '../common/http/api-error.js';
 import { isoUtc } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -45,7 +47,7 @@ interface ProfileRow {
 }
 
 export const PROFILE_COLUMNS = `legal_name, tax_id, phone, email, website, address, department, city, tagline,
-  brand_color, document_footer, (logo_data IS NOT NULL) AS has_logo, logo_updated_at`;
+  brand_color, document_footer, (logo_data IS NOT NULL OR logo_key IS NOT NULL) AS has_logo, logo_updated_at`;
 
 export function mapProfile(row: Partial<ProfileRow>): TenantProfile {
   return {
@@ -86,7 +88,10 @@ interface UpdatedTenantRow extends Partial<ProfileRow> {
  */
 @Injectable()
 export class TenantsRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly files?: FileStore,
+  ) {}
 
   async findTenantWithRole(
     tenantId: string,
@@ -195,29 +200,42 @@ export class TenantsRepository {
   }
 
   async setLogo(tenantId: string, roleId: string, contentType: string, data: Buffer): Promise<TenantResponse> {
-    await this.db.query(
-      `UPDATE tenants SET logo_data = $1, logo_content_type = $2, logo_updated_at = now(), updated_at = now()
-       WHERE id = $3 AND status = 'active'`,
-      [data, contentType, tenantId],
+    const key = this.files ? `${tenantId}/logo/${randomUUID()}` : null;
+    if (key) await this.files?.save(key, data, contentType);
+    const { rows } = await this.db.query<{ old_key: string | null }>(
+      `UPDATE tenants t SET logo_data = $1, logo_key = $2, logo_content_type = $3, logo_updated_at = now(), updated_at = now()
+       FROM (SELECT logo_key FROM tenants WHERE id = $4) o
+       WHERE t.id = $4 AND t.status = 'active'
+       RETURNING o.logo_key AS old_key`,
+      [key ? null : data, key, contentType, tenantId],
     );
+    await this.files?.remove(rows?.[0]?.old_key);
     return this.findTenantWithRole(tenantId, roleId);
   }
 
   async clearLogo(tenantId: string, roleId: string): Promise<TenantResponse> {
-    await this.db.query(
-      `UPDATE tenants SET logo_data = NULL, logo_content_type = NULL, logo_updated_at = NULL, updated_at = now()
-       WHERE id = $1 AND status = 'active'`,
+    const { rows } = await this.db.query<{ old_key: string | null }>(
+      `UPDATE tenants t SET logo_data = NULL, logo_key = NULL, logo_content_type = NULL, logo_updated_at = NULL, updated_at = now()
+       FROM (SELECT logo_key FROM tenants WHERE id = $1) o
+       WHERE t.id = $1 AND t.status = 'active'
+       RETURNING o.logo_key AS old_key`,
       [tenantId],
     );
+    await this.files?.remove(rows?.[0]?.old_key);
     return this.findTenantWithRole(tenantId, roleId);
   }
 
   async findLogo(tenantId: string): Promise<{ contentType: string; data: Buffer; updatedAt: string } | null> {
-    const { rows } = await this.db.query<{ logo_content_type: string; logo_data: Buffer; logo_updated_at: string }>(
-      'SELECT logo_content_type, logo_data, logo_updated_at FROM tenants WHERE id = $1 AND logo_data IS NOT NULL',
+    const { rows } = await this.db.query<{
+      content_type: string; image_data: Buffer | null; storage_key: string | null; logo_updated_at: string;
+    }>(
+      `SELECT logo_content_type AS content_type, logo_data AS image_data, logo_key AS storage_key, logo_updated_at
+       FROM tenants WHERE id = $1 AND (logo_data IS NOT NULL OR logo_key IS NOT NULL)`,
       [tenantId],
     );
     const r = rows[0];
-    return r ? { contentType: r.logo_content_type, data: r.logo_data, updatedAt: r.logo_updated_at } : null;
+    if (!r) return null;
+    const file = this.files ? await this.files.resolve(r) : r.image_data ? { contentType: r.content_type, data: r.image_data } : null;
+    return file ? { ...file, updatedAt: r.logo_updated_at } : null;
   }
 }

@@ -495,4 +495,33 @@ export class ProjectsRepository {
       [projectId, userId, tenantId],
     );
   }
+
+  async listPayments(tenantId: string, projectId: string) {
+    const { rows } = await this.db.query<{ id: string; amount: string; method: string; paid_on: string }>(
+      `SELECT id, amount, method, to_char(paid_on, 'YYYY-MM-DD') AS paid_on
+       FROM project_payments WHERE project_id = $1 AND tenant_id = $2 ORDER BY paid_on, created_at`,
+      [projectId, tenantId],
+    );
+    return rows.map((r) => ({ id: r.id, amount: Number(r.amount), method: r.method, date: r.paid_on }));
+  }
+
+  async addPayment(tenantId: string, projectId: string, userId: string, p: { amount: number; method: string; date?: string }) {
+    const { rows } = await this.db.query<{ id: string; amount: string; method: string; paid_on: string }>(
+      `INSERT INTO project_payments (tenant_id, project_id, amount, method, paid_on, created_by)
+       SELECT $1, id, $3, $4, COALESCE($5::date, CURRENT_DATE), $6 FROM projects WHERE id = $2 AND tenant_id = $1
+       RETURNING id, amount, method, to_char(paid_on, 'YYYY-MM-DD') AS paid_on`,
+      [tenantId, projectId, p.amount, p.method, p.date ?? null, userId],
+    );
+    const r = rows[0];
+    return r ? { id: r.id, amount: Number(r.amount), method: r.method, date: r.paid_on } : null;
+  }
+
+  async deletePayment(tenantId: string, projectId: string, paymentId: string): Promise<boolean> {
+    const res = await this.db.query('DELETE FROM project_payments WHERE id = $1 AND project_id = $2 AND tenant_id = $3', [
+      paymentId,
+      projectId,
+      tenantId,
+    ]);
+    return (res.rowCount ?? 0) > 0;
+  }
 }

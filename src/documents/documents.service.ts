@@ -30,6 +30,7 @@ export class DocumentsService {
 
   private async company(tenantId: string): Promise<CompanyIdentity> {
     const t = await this.repo.tenantProfile(tenantId);
+    const logo = t && (t.image_data || t.storage_key) ? await this.repo.tenantLogo(t) : null;
     const place = [t?.address, t?.city, t?.department].filter(Boolean).join(', ');
     return {
       name: t?.legal_name || t?.name || 'ObraFlow',
@@ -40,7 +41,7 @@ export class DocumentsService {
       website: t?.website ?? null,
       location: place || null,
       brandColor: t?.brand_color && /^#[0-9a-fA-F]{6}$/.test(t.brand_color) ? t.brand_color : null,
-      logo: t?.logo_data && t.logo_content_type ? `data:${t.logo_content_type};base64,${t.logo_data.toString('base64')}` : null,
+      logo: logo ? `data:${logo.contentType};base64,${logo.data.toString('base64')}` : null,
       footerNote: t?.document_footer ?? null,
     };
   }

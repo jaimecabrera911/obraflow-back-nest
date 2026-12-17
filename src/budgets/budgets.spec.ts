@@ -16,7 +16,7 @@ import { BudgetsService } from './budgets.service.js';
 const BUDGET_ID = '33333333-3333-4333-8333-333333333333';
 const DEAL_ID = 'f7a8b9c0-1d2e-4f3a-8b4c-5d6e7f8a9b0c';
 const TENANT = 'tenant-1';
-const auth = new AuthContext('u1', TENANT, 's1', 'r1', new Set());
+const auth = new AuthContext('u1', TENANT, 's1', 'r1', new Set(['budgets.margins.view']));
 
 function fakeDb() {
   const query = vi.fn();

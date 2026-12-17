@@ -27,8 +27,9 @@ export interface TenantProfileRow {
   tagline: string | null;
   brand_color: string | null;
   document_footer: string | null;
-  logo_data: Buffer | null;
-  logo_content_type: string | null;
+  image_data: Buffer | null;
+  storage_key: string | null;
+  content_type: string | null;
 }
 
 export interface BudgetRow {

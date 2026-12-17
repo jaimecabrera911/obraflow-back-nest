@@ -1,3 +1,7 @@
+import { Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { StoredFileRow } from '../../storage/file-store.service.js';
+import { FileStore } from '../../storage/file-store.service.js';
 import { Injectable } from '@nestjs/common';
 import { isoUtc } from '../../common/http/helpers.js';
 import { DatabaseService } from '../../database/database.service.js';
@@ -34,7 +38,10 @@ function mapPhoto(row: PhotoRow): SurveyPhotoResponse {
 /** SQL de crm_deal_surveys y crm_deal_survey_photos. Mismas consultas que PGSurveysRepository de Go. */
 @Injectable()
 export class SurveysRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly files?: FileStore,
+  ) {}
 
   async dealExistsForTenant(
     dealId: string,
@@ -152,9 +159,11 @@ export class SurveysRepository {
     userId: string,
     input: SurveyPhotoInput,
   ): Promise<SurveyPhotoResponse> {
+    const key = this.files ? `${tenantId}/surveys/${dealId}/${randomUUID()}` : null;
+    if (key) await this.files?.save(key, input.data, input.contentType);
     const { rows } = await this.db.query<PhotoRow>(
-      `INSERT INTO crm_deal_survey_photos (tenant_id, deal_id, area, caption, content_type, file_size, image_data, created_by, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO crm_deal_survey_photos (tenant_id, deal_id, area, caption, content_type, file_size, image_data, storage_key, created_by, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			RETURNING id, deal_id, area, caption, content_type, file_size, created_at`,
       [
         tenantId,
@@ -163,7 +172,8 @@ export class SurveysRepository {
         input.caption,
         input.contentType,
         input.data.length,
-        input.data,
+        key ? null : input.data,
+        key,
         userId,
         new Date(),
       ],
@@ -176,17 +186,13 @@ export class SurveysRepository {
     photoId: string,
     tenantId: string,
   ): Promise<SurveyPhotoFile | null> {
-    const { rows } = await this.db.query<{
-      content_type: string;
-      image_data: Buffer;
-    }>(
-      `SELECT content_type, image_data
+    const { rows } = await this.db.query<StoredFileRow>(
+      `SELECT content_type, image_data, storage_key
 			FROM crm_deal_survey_photos
 			WHERE id = $1 AND deal_id = $2 AND tenant_id = $3`,
       [photoId, dealId, tenantId],
     );
-    const row = rows[0];
-    return row ? { contentType: row.content_type, data: row.image_data } : null;
+    return this.files ? this.files.resolve(rows[0]) : rows[0] && rows[0].image_data ? { contentType: rows[0].content_type, data: rows[0].image_data } : null;
   }
 
   async deletePhoto(
@@ -194,11 +200,13 @@ export class SurveysRepository {
     photoId: string,
     tenantId: string,
   ): Promise<boolean> {
-    const result = await this.db.query(
+    const result = await this.db.query<{ storage_key: string | null }>(
       `DELETE FROM crm_deal_survey_photos
-			WHERE id = $1 AND deal_id = $2 AND tenant_id = $3`,
+			WHERE id = $1 AND deal_id = $2 AND tenant_id = $3
+			RETURNING storage_key`,
       [photoId, dealId, tenantId],
     );
+    await this.files?.remove(result.rows?.[0]?.storage_key);
     return (result.rowCount ?? 0) > 0;
   }
 }

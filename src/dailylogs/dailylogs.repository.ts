@@ -1,3 +1,7 @@
+import { Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { StoredFileRow } from '../storage/file-store.service.js';
+import { FileStore } from '../storage/file-store.service.js';
 import { Injectable } from '@nestjs/common';
 import { isoUtc } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -52,7 +56,10 @@ function toDailyLog(row: DailyLogRow): DailyLogResponse {
 
 @Injectable()
 export class DailyLogsRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly files?: FileStore,
+  ) {}
 
   async projectExists(tenantId: string, projectId: string): Promise<boolean> {
     const { rows } = await this.db.query<{ exists: boolean }>(
@@ -251,15 +258,17 @@ export class DailyLogsRepository {
     contentType: string,
     data: Buffer,
   ): Promise<PhotoResponse> {
+    const key = this.files ? `${tenantId}/daily-logs/${projectId}/${randomUUID()}` : null;
+    if (key) await this.files?.save(key, data, contentType);
     const row = (
       await this.db.query<PhotoRow>(
         `
 			INSERT INTO project_daily_log_photos (
-				tenant_id, project_id, log_id, caption, content_type, file_size, image_data, created_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+				tenant_id, project_id, log_id, caption, content_type, file_size, image_data, storage_key, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 			RETURNING id, log_id, caption, created_at
 		`,
-        [tenantId, projectId, logId, caption, contentType, data.length, data],
+        [tenantId, projectId, logId, caption, contentType, data.length, key ? null : data, key],
       )
     ).rows[0] as PhotoRow;
     return {
@@ -278,16 +287,16 @@ export class DailyLogsRepository {
     photoId: string,
   ): Promise<PhotoFile | null> {
     const row = (
-      await this.db.query<{ content_type: string; image_data: Buffer }>(
+      await this.db.query<StoredFileRow>(
         `
-			SELECT content_type, image_data
+			SELECT content_type, image_data, storage_key
 			FROM project_daily_log_photos
 			WHERE id = $1 AND log_id = $2 AND project_id = $3 AND tenant_id = $4
 		`,
         [photoId, logId, projectId, tenantId],
       )
     ).rows[0];
-    return row ? { contentType: row.content_type, data: row.image_data } : null;
+    return this.resolveFile(row);
   }
 
   async findPublicPhotoFile(
@@ -296,9 +305,9 @@ export class DailyLogsRepository {
     photoId: string,
   ): Promise<PhotoFile | null> {
     const row = (
-      await this.db.query<{ content_type: string; image_data: Buffer }>(
+      await this.db.query<StoredFileRow>(
         `
-			SELECT p.content_type, p.image_data
+			SELECT p.content_type, p.image_data, p.storage_key
 			FROM project_daily_log_photos p
 			JOIN project_daily_logs l ON l.id = p.log_id
 			WHERE p.id = $1 AND p.log_id = $2 AND p.project_id = $3
@@ -307,6 +316,11 @@ export class DailyLogsRepository {
         [photoId, logId, projectId],
       )
     ).rows[0];
-    return row ? { contentType: row.content_type, data: row.image_data } : null;
+    return this.resolveFile(row);
+  }
+
+  private resolveFile(row: StoredFileRow | undefined): Promise<PhotoFile | null> | PhotoFile | null {
+    if (this.files) return this.files.resolve(row);
+    return row?.image_data ? { contentType: row.content_type, data: row.image_data } : null;
   }
 }

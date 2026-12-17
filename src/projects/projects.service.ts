@@ -26,6 +26,21 @@ export class ProjectsService {
     return this.repo.listProjects(tenantId, onlyUserId);
   }
 
+  listPayments(tenantId: string, projectId: string) {
+    return this.repo.listPayments(tenantId, projectId);
+  }
+
+  async addPayment(tenantId: string, projectId: string, userId: string, body: { amount: number; method: string; date?: string }) {
+    const created = await this.repo.addPayment(tenantId, projectId, userId, body);
+    if (!created) throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
+    return created;
+  }
+
+  async deletePayment(tenantId: string, projectId: string, paymentId: string): Promise<void> {
+    if (!(await this.repo.deletePayment(tenantId, projectId, paymentId)))
+      throw new ApiError(404, 'NOT_FOUND', 'El abono no existe');
+  }
+
   listTeam(tenantId: string, projectId: string) {
     return this.repo.listTeam(tenantId, projectId);
   }

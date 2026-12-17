@@ -3267,6 +3267,22 @@ export function crmProjectPaths(): M {
         },
       ),
     },
+    '/crm/projects/{id}/payments': {
+      get: opSpec('Proyectos', 'Abonos del cliente a la obra', 'Lista los abonos registrados. Requiere projects.view.', true,
+        [pathUUID('id', 'ID de la obra', '55555555-5555-4555-8555-555555555555')], null,
+        { '200': resp('Abonos', { items: [{ id: 'a1', amount: 5000000, method: 'Transferencia', date: '2026-11-15' }] }),
+          '404': resp('Obra no encontrada o no asignada', errEx(404, 'NOT_FOUND', 'El proyecto no existe')) }),
+      post: opSpec('Proyectos', 'Registra un abono', 'Requiere costing.manage.', true,
+        [pathUUID('id', 'ID de la obra', '55555555-5555-4555-8555-555555555555')],
+        jsonBody(objSchema({ amount: { type: 'number', example: 5000000 }, method: strProp('Método de pago', 'Transferencia'), date: strProp('Fecha AAAA-MM-DD (hoy si se omite)', '2026-11-15') }, ['amount', 'method'], { amount: 5000000, method: 'Transferencia' }), true),
+        { '200': resp('Abono creado', { id: 'a1', amount: 5000000, method: 'Transferencia', date: '2026-11-15' }),
+          '400': resp('Datos inválidos', exValidation), '403': resp('Sin permiso costing.manage', exForbidden) }),
+    },
+    '/crm/projects/{id}/payments/{paymentId}': {
+      delete: opSpec('Proyectos', 'Elimina un abono', 'Requiere costing.manage.', true,
+        [pathUUID('id', 'ID de la obra', '55555555-5555-4555-8555-555555555555'), pathUUID('paymentId', 'ID del abono', '66666666-6666-4666-8666-666666666666')], null,
+        { '204': { description: 'Eliminado' }, '404': resp('No existe', errEx(404, 'NOT_FOUND', 'El abono no existe')) }),
+    },
     '/crm/projects/{id}/team': {
       get: opSpec(
         'Proyectos',

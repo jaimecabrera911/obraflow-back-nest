@@ -13,6 +13,7 @@ import { parseUuid } from '../common/http/helpers.js';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import { AuthContext } from '../security/auth-context.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
+import { redactBudget, restoreHiddenFields } from './budget-redaction.js';
 import {
   BUDGET_ID_MESSAGE,
   BudgetCreatePipes,
@@ -38,7 +39,7 @@ export class BudgetsController {
     query: ListBudgetsQueryInput,
   ): Promise<{ data: Budget[] }> {
     const data = await this.service.list(auth.tenantId, query);
-    return { data };
+    return { data: auth.hasPermission('budgets.margins.view') ? data : data.map(redactBudget) };
   }
 
   @RequirePermissions('budgets.manage')
@@ -52,11 +53,12 @@ export class BudgetsController {
 
   @RequirePermissions('budgets.view')
   @Get(':id')
-  get(
+  async get(
     @CurrentAuth() auth: AuthContext,
     @Param('id', new UuidParamPipe(BUDGET_ID_MESSAGE)) id: string,
   ): Promise<Budget> {
-    return this.service.get(auth.tenantId, id);
+    const budget = await this.service.get(auth.tenantId, id);
+    return auth.hasPermission('budgets.margins.view') ? budget : redactBudget(budget);
   }
 
   @RequirePermissions('budgets.manage')
@@ -68,8 +70,11 @@ export class BudgetsController {
   ): Promise<Budget> {
     // El id se valida antes que el body, como en Go.
     const id = parseUuid(rawId, BUDGET_ID_MESSAGE);
-    const body = applyPipes<SaveBudgetInput>(BudgetUpdatePipes, rawBody);
-    return this.service.update(auth.tenantId, id, body);
+    let body = applyPipes<SaveBudgetInput>(BudgetUpdatePipes, rawBody);
+    if (!auth.hasPermission('budgets.margins.view'))
+      body = restoreHiddenFields(await this.service.get(auth.tenantId, id), body);
+    const saved = await this.service.update(auth.tenantId, id, body);
+    return auth.hasPermission('budgets.margins.view') ? saved : redactBudget(saved);
   }
 
   @RequirePermissions('budgets.manage')

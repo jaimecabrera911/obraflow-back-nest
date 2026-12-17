@@ -1,3 +1,7 @@
+import { Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { StoredFileRow } from '../storage/file-store.service.js';
+import { FileStore } from '../storage/file-store.service.js';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { isoUtc } from '../common/http/helpers.js';
@@ -108,7 +112,10 @@ function toChangeOrder(row: ChangeOrderRow): ChangeOrder {
 /** SQL de costing. Las consultas filtran siempre por tenant_id (404 para recursos ajenos). */
 @Injectable()
 export class CostingRepository {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly files?: FileStore,
+  ) {}
 
   async projectExists(tenantId: string, projectId: string): Promise<boolean> {
     const { rows } = await this.db.query<{ found: boolean }>(
@@ -288,6 +295,8 @@ export class CostingRepository {
     contentType: string,
     data: Buffer,
   ): Promise<ExpenseReceipt> {
+    const key = this.files ? `${tenantId}/receipts/${projectId}/${randomUUID()}` : null;
+    if (key) await this.files?.save(key, data, contentType);
     const { rows } = await this.db.query<{
       id: string;
       content_type: string;
@@ -295,8 +304,8 @@ export class CostingRepository {
       created_at: string;
     }>(
       `
-			INSERT INTO project_expense_receipts (tenant_id, project_id, content_type, file_size, image_data, created_by, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO project_expense_receipts (tenant_id, project_id, content_type, file_size, image_data, storage_key, created_by, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			RETURNING id, project_id, content_type, file_size, created_at
 		`,
       [
@@ -304,7 +313,8 @@ export class CostingRepository {
         projectId,
         contentType,
         data.length,
-        data,
+        key ? null : data,
+        key,
         userId,
         new Date().toISOString(),
       ],
@@ -325,19 +335,15 @@ export class CostingRepository {
     projectId: string,
     receiptId: string,
   ): Promise<ExpenseReceiptFile | null> {
-    const { rows } = await this.db.query<{
-      content_type: string;
-      image_data: Buffer;
-    }>(
+    const { rows } = await this.db.query<StoredFileRow>(
       `
-			SELECT content_type, image_data
+			SELECT content_type, image_data, storage_key
 			FROM project_expense_receipts
 			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
 		`,
       [receiptId, projectId, tenantId],
     );
-    const row = rows[0];
-    return row ? { contentType: row.content_type, data: row.image_data } : null;
+    return this.files ? this.files.resolve(rows[0]) : rows[0] && rows[0].image_data ? { contentType: rows[0].content_type, data: rows[0].image_data } : null;
   }
 
   async createChangeOrder(

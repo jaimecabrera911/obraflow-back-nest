@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { ProjectScopeGuard } from './project-scope.guard.js';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
@@ -11,6 +11,14 @@ import {
 } from './projects.validation.js';
 
 const TeamBody = z.object({ userIds: z.array(z.uuid('Cada userId debe ser un UUID válido')).max(200) }).strict();
+
+const PaymentBody = z
+  .object({
+    amount: z.number({ error: 'El valor del abono debe ser numérico' }).positive('El abono debe ser mayor a 0').max(1e13),
+    method: z.string().trim().min(1, 'El método de pago es obligatorio').max(120),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe tener formato AAAA-MM-DD').optional(),
+  })
+  .strict();
 
 const PROJECT_ID_MESSAGE = 'El ID del proyecto debe ser un UUID válido';
 
@@ -74,5 +82,35 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(TeamBody)) body: z.infer<typeof TeamBody>,
   ) {
     return { items: await this.projects.setTeam(auth.tenantId, id, body.userIds) };
+  }
+
+  @RequirePermissions('projects.view')
+  @Get(':id/payments')
+  async payments(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
+  ) {
+    return { items: await this.projects.listPayments(auth.tenantId, id) };
+  }
+
+  @RequirePermissions('costing.manage')
+  @Post(':id/payments')
+  addPayment(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
+    @Body(new ZodValidationPipe(PaymentBody)) body: z.infer<typeof PaymentBody>,
+  ) {
+    return this.projects.addPayment(auth.tenantId, id, auth.userId, body);
+  }
+
+  @RequirePermissions('costing.manage')
+  @Delete(':id/payments/:paymentId')
+  @HttpCode(204)
+  async deletePayment(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
+    @Param('paymentId', new UuidParamPipe('El ID del abono debe ser un UUID válido')) paymentId: string,
+  ): Promise<void> {
+    await this.projects.deletePayment(auth.tenantId, id, paymentId);
   }
 }
