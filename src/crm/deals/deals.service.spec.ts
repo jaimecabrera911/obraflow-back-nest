@@ -40,6 +40,7 @@ function build(config: Partial<AppConfig> = { defaultCurrency: 'COP' }) {
   const repo = {
     findClientForTenant: vi.fn(),
     findBranchForTenant: vi.fn(),
+    findMemberArea: vi.fn(),
     listDeals: vi.fn(),
     listAllDealsForKanban: vi.fn(),
     findDealById: vi.fn(),
@@ -267,6 +268,37 @@ describe('DealsService.updateDeal', () => {
     );
     expect(ctx.repo.findDealById).toHaveBeenCalledWith(DEAL, TENANT);
     expect(ctx.repo.updateDeal).not.toHaveBeenCalled();
+  });
+
+  it('responsable de área mano_de_obra o sin área -> 400', async () => {
+    const USER = 'uuuuuuuu-0000-4000-8000-000000000001';
+    for (const area of ['mano_de_obra', null]) {
+      ctx.repo.findMemberArea.mockResolvedValue(area);
+      await expectApiError(
+        ctx.service.updateDeal(TENANT, DEAL, { assignedUserId: USER }),
+        'VALIDATION_ERROR',
+        'El responsable debe pertenecer al área de ventas o administrativa',
+      );
+    }
+    expect(ctx.repo.updateDeal).not.toHaveBeenCalled();
+  });
+
+  it('responsable de ventas se acepta; no miembro -> 404; null limpia sin validar', async () => {
+    const USER = 'uuuuuuuu-0000-4000-8000-000000000001';
+    ctx.repo.findMemberArea.mockResolvedValue('ventas');
+    await ctx.service.updateDeal(TENANT, DEAL, { assignedUserId: USER });
+    expect(ctx.repo.updateDeal).toHaveBeenCalledTimes(1);
+
+    ctx.repo.findMemberArea.mockResolvedValue(undefined);
+    await expectApiError(
+      ctx.service.updateDeal(TENANT, DEAL, { assignedUserId: USER }),
+      'NOT_FOUND',
+      'El responsable no es miembro de la empresa',
+    );
+
+    ctx.repo.findMemberArea.mockClear();
+    await ctx.service.updateDeal(TENANT, DEAL, { assignedUserId: null });
+    expect(ctx.repo.findMemberArea).not.toHaveBeenCalled();
   });
 
   it('pasar a lost sin motivo ni motivo guardado -> 400', async () => {

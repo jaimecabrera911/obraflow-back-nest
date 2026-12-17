@@ -38,6 +38,8 @@ const config = {
   smtpTlsInsecure: false,
   mailFrom: 'ObraFlow <no-reply@obraflow.local>',
   defaultCurrency: 'COP',
+  companyTaxId: '',
+  companyTagline: '',
 } satisfies AppConfig;
 
 const schema = z.object({

@@ -2,6 +2,7 @@ import { PipeTransform } from '@nestjs/common';
 import { z } from 'zod';
 import { runeCount, validatePassword } from '../auth/passwords.js';
 import { parseUuid, validateEmail } from '../common/http/helpers.js';
+import { AREA_MESSAGE, MEMBER_AREAS } from '../members/members.schemas.js';
 
 // Mensajes y paths idénticos a internal/invitations/invitations.go. Los issues salen en el mismo orden.
 
@@ -29,6 +30,10 @@ export const CreateInvitationBody = z.object({
       return z.NEVER;
     }
   }),
+  area: z
+    .enum(MEMBER_AREAS, { error: AREA_MESSAGE })
+    .nullish()
+    .transform((v) => v ?? null),
 });
 export type CreateInvitationBodyInput = z.infer<typeof CreateInvitationBody>;
 

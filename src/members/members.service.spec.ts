@@ -130,6 +130,7 @@ describe('MembersService (members_test.go)', () => {
       name: 'Luis',
       email: 'luis@acme.com',
       role: { id: ROLE_ID, name: 'Supervisor' },
+      area: null,
       joinedAt: '2026-12-10T09:22:31.5Z',
     });
     expect(tx.query.mock.calls[0][1]).toEqual([
@@ -222,6 +223,7 @@ describe('MembersService (members_test.go)', () => {
       page: 2,
       limit: 20,
       search: '',
+      area: [],
     });
 
     expect(res).toEqual({
@@ -241,6 +243,7 @@ describe('MembersService (members_test.go)', () => {
       page: 1,
       limit: 20,
       search: 'a%b_c',
+      area: [],
     });
 
     expect(res.meta).toEqual({ page: 1, limit: 20, total: 0, totalPages: 0 });
@@ -248,5 +251,68 @@ describe('MembersService (members_test.go)', () => {
     expect(db.query.mock.calls[0][0]).toContain(
       'u.name ILIKE $2 OR u.email ILIKE $2',
     );
+  });
+
+  it('listMembers filtra por área con ANY y numera los parámetros', async () => {
+    const { service, db } = setup();
+    db.query
+      .mockResolvedValueOnce({ rows: [{ total: 0 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await service.listMembers(adminAuth(), {
+      page: 1,
+      limit: 20,
+      search: '',
+      area: ['ventas', 'administrativa'],
+    });
+
+    expect(db.query.mock.calls[0][0]).toContain('m.area = ANY($2::text[])');
+    expect(db.query.mock.calls[1][1]).toEqual([
+      TENANT,
+      ['ventas', 'administrativa'],
+      20,
+      0,
+    ]);
+  });
+
+  it('listAssignable devuelve solo datos mínimos de activos de ventas/administrativa', async () => {
+    const { service, db } = setup();
+    db.query
+      .mockResolvedValueOnce({ rows: [{ total: 2 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            user_id: 'u1',
+            user_name: 'Ana',
+            email: 'ana@acme.com',
+            telefono: '300',
+            activo: true,
+            role_id: ROLE_ID,
+            role_name: 'member',
+            area: 'ventas',
+            created_at: '2026-12-10T09:22:31.5Z',
+          },
+          {
+            user_id: 'u2',
+            user_name: 'Beto',
+            email: null,
+            activo: false,
+            role_id: ROLE_ID,
+            role_name: 'member',
+            area: 'administrativa',
+            created_at: '2026-12-10T09:22:31.5Z',
+          },
+        ],
+      });
+
+    const res = await service.listAssignable(adminAuth());
+
+    expect(res).toEqual({
+      data: [{ userId: 'u1', name: 'Ana', area: 'ventas' }],
+    });
+    expect(db.query.mock.calls[0][1]).toEqual([
+      TENANT,
+      ['ventas', 'administrativa'],
+    ]);
   });
 });

@@ -32,7 +32,17 @@ describe('CreateInvitationBody', () => {
       email: '  Luis@ACME.com ',
       roleId: UUID.toUpperCase(),
     });
-    expect(result).toEqual({ email: 'luis@acme.com', roleId: UUID });
+    expect(result).toEqual({ email: 'luis@acme.com', roleId: UUID, area: null });
+  });
+
+  it('acepta un área válida y rechaza una desconocida', () => {
+    const base = { email: 'luis@acme.com', roleId: UUID };
+    expect(CreateInvitationBody.parse({ ...base, area: 'ventas' }).area).toBe(
+      'ventas',
+    );
+    expect(
+      CreateInvitationBody.safeParse({ ...base, area: 'otra' }).success,
+    ).toBe(false);
   });
 });
 

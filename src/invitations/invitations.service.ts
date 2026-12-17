@@ -1,3 +1,4 @@
+import type { MemberArea } from '../members/members.schemas.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { ApiError } from '../common/http/api-error.js';
@@ -33,6 +34,7 @@ export class InvitationsService {
     auth: AuthContext,
     email: string,
     roleId: string,
+    area: MemberArea | null = null,
   ): Promise<InvitationResponse> {
     const role = await this.repo.findRoleInTenant(roleId, auth.tenantId);
     if (role === null) {
@@ -77,6 +79,7 @@ export class InvitationsService {
       hash,
       auth.userId,
       expiresAt,
+      area,
     );
 
     const tenantName = await this.tenantNameOrFallback(auth.tenantId);

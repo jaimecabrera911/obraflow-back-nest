@@ -40,6 +40,7 @@ type InvitationLockRow = {
   tenant_id: string;
   email: string;
   role_id: string;
+  area: string | null;
   expires_at: string;
   accepted_at: string | null;
 };
@@ -128,6 +129,7 @@ export class InvitationsRepository {
     tokenHash: string,
     invitedByUserId: string,
     expiresAt: Date,
+    area: string | null = null,
   ): Promise<InvitationResponse> {
     return this.db.transaction(async (tx) => {
       await tx.query(
@@ -141,11 +143,11 @@ export class InvitationsRepository {
       try {
         const { rows } = await tx.query<InvitationInsertRow>(
           `
-			INSERT INTO invitations (tenant_id, email, role_id, token_hash, invited_by_user_id, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO invitations (tenant_id, email, role_id, token_hash, invited_by_user_id, expires_at, area)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			RETURNING id, email, role_id, expires_at
 		`,
-          [tenantId, email, roleId, tokenHash, invitedByUserId, expiresAt],
+          [tenantId, email, roleId, tokenHash, invitedByUserId, expiresAt, area],
         );
         const row = one(rows);
         return {
@@ -220,7 +222,7 @@ export class InvitationsRepository {
     return this.db.transaction(async (tx) => {
       const { rows } = await tx.query<InvitationLockRow>(
         `
-			SELECT id, tenant_id, email, role_id, expires_at, accepted_at
+			SELECT id, tenant_id, email, role_id, area, expires_at, accepted_at
 			FROM invitations WHERE token_hash = $1 FOR UPDATE
 		`,
         [tokenHash],
@@ -361,11 +363,11 @@ export class InvitationsRepository {
 
     await tx.query(
       `
-			INSERT INTO memberships (tenant_id, user_id, role_id)
-			VALUES ($1, $2, $3)
+			INSERT INTO memberships (tenant_id, user_id, role_id, area)
+			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (tenant_id, user_id) DO NOTHING
 		`,
-      [inv.tenant_id, created.id, inv.role_id],
+      [inv.tenant_id, created.id, inv.role_id, inv.area],
     );
 
     await tx.query('UPDATE invitations SET accepted_at = $1 WHERE id = $2', [

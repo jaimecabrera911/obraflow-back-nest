@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../common/http/api-error.js';
 import { DatabaseService } from '../database/database.service.js';
 import { AuthContext } from '../security/auth-context.js';
-import { sniffImageMime } from './design-photo-upload.js';
+import {
+  DOCX_MIME,
+  XLSX_MIME,
+  sniffDesignFileMime,
+  sniffImageMime,
+} from './design-photo-upload.js';
 import { DesignsController } from './designs.controller.js';
 import {
   DESIGN_ID_MESSAGE,
@@ -318,7 +323,7 @@ describe('designs: fotos (portado de designs_test.go)', () => {
     );
     expect(error.getStatus()).toBe(400);
     expect(error.details).toEqual([
-      { path: 'file', message: 'Formato no válido; solo JPEG, PNG o WebP' },
+      { path: 'file', message: 'Formato no válido; permitidos: imágenes, PDF, Excel, Word, video y GLB' },
     ]);
     expect(query).not.toHaveBeenCalled();
   });
@@ -428,5 +433,37 @@ describe('designs: sniff de imagen (http.DetectContentType para JPEG, PNG y WebP
     expect(sniffImageMime(Buffer.from('GIF89a....'))).toBe(
       'application/octet-stream',
     );
+  });
+});
+
+describe('sniffDesignFileMime', () => {
+  const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]);
+  const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+  it('detecta PDF, video y GLB por contenido', () => {
+    expect(sniffDesignFileMime(Buffer.from('%PDF-1.7 ....'))).toBe(
+      'application/pdf',
+    );
+    const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom....')]);
+    expect(sniffDesignFileMime(mp4)).toBe('video/mp4');
+    const mov = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypqt  ....')]);
+    expect(sniffDesignFileMime(mov)).toBe('video/quicktime');
+    expect(sniffDesignFileMime(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0]))).toBe(
+      'video/webm',
+    );
+    expect(sniffDesignFileMime(Buffer.from('glTF....'))).toBe(
+      'model/gltf-binary',
+    );
+  });
+
+  it('distingue Office por extensión y rechaza ZIP/OLE ajenos', () => {
+    expect(sniffDesignFileMime(zip, 'Datos.XLSX')).toBe(XLSX_MIME);
+    expect(sniffDesignFileMime(zip, 'memo.docx')).toBe(DOCX_MIME);
+    expect(sniffDesignFileMime(zip, 'virus.zip')).toBe(
+      'application/octet-stream',
+    );
+    expect(sniffDesignFileMime(ole, 'a.xls')).toBe('application/vnd.ms-excel');
+    expect(sniffDesignFileMime(ole, 'a.doc')).toBe('application/msword');
+    expect(sniffDesignFileMime(ole, 'a.msi')).toBe('application/octet-stream');
   });
 });

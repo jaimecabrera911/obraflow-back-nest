@@ -45,6 +45,13 @@ export class MembersController {
     return this.service.listMembers(auth, query);
   }
 
+  /** Responsables posibles de un trato del CRM (ventas y administrativa); solo requiere ver tratos. */
+  @RequirePermissions('crm.deals.view')
+  @Get('assignable')
+  listAssignable(@CurrentAuth() auth: AuthContext) {
+    return this.service.listAssignable(auth);
+  }
+
   @RequirePermissions('members.invite')
   @Post()
   createMember(

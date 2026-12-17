@@ -1,0 +1,28 @@
+<%- include('layout/start', { title: 'Estado de cuenta - ' + projectName, company, kind: 'Estado de cuenta', issuedAt }) %>
+<h1 class="title"><%= projectName %></h1>
+<p class="subtitle"><%= address %></p>
+
+<div class="info-grid">
+  <div><div class="k">Cliente</div><div class="v"><%= clientName %></div></div>
+  <div><div class="k">Código de obra</div><div class="v"><%= projectCode %></div></div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><div class="k">Valor del contrato</div><div class="v"><%= contractValue %></div></div>
+  <div class="kpi"><div class="k">Total abonado</div><div class="v" style="color:var(--ok)"><%= totalPaid %></div></div>
+  <div class="kpi hl"><div class="k">Saldo pendiente</div><div class="v"><%= pending %></div></div>
+</div>
+<div class="k" style="color:var(--muted);font-size:10px">Avance de pagos: <%= progress %>%</div>
+<div class="bar"><i style="width:<%= progress %>%"></i></div>
+
+<h2 class="section">Historial de abonos</h2>
+<table>
+  <thead><tr><th>Fecha</th><th>Método</th><th class="r">Valor</th></tr></thead>
+  <tbody>
+  <% payments.forEach(function (p) { %>
+    <tr><td><%= p.date %></td><td><%= p.method %></td><td class="r"><strong style="color:var(--ok)"><%= p.amount %></strong></td></tr>
+  <% }) %>
+  <% if (!payments.length) { %><tr><td colspan="3" class="empty">Aún no hay abonos registrados.</td></tr><% } %>
+  </tbody>
+</table>
+<%- include('layout/end', { company }) %>

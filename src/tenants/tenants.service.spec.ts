@@ -5,7 +5,14 @@ import { AuthContext } from '../security/auth-context.js';
 import { TenantsRepository } from './tenants.repository.js';
 import { TenantsService } from './tenants.service.js';
 import { UpdateTenantSchema } from './tenants.schemas.js';
+import { UpdateTenantProfileSchema, UploadLogoSchema, sniffLogoMime } from './tenant-profile.schemas.js';
 import { JsonBodyPipe } from '../common/validation/json-body.pipe.js';
+
+const EMPTY_PROFILE = {
+  legalName: null, taxId: null, phone: null, email: null, website: null, address: null,
+  department: null, city: null, tagline: null, brandColor: null, documentFooter: null,
+  hasLogo: false, logoUpdatedAt: null,
+};
 
 const auth = new AuthContext('u1', 't1', 's1', 'r1', new Set());
 
@@ -49,6 +56,7 @@ describe('TenantsService (tenants_test.go)', () => {
       status: 'active',
       createdAt: '2026-12-10T09:22:31.123456Z',
       role: 'owner',
+      profile: EMPTY_PROFILE,
     });
     expect(db.query.mock.calls[0][1]).toEqual(['t1', 'r1']);
   });
@@ -79,6 +87,7 @@ describe('TenantsService (tenants_test.go)', () => {
       status: 'active',
       createdAt: '2026-12-10T09:22:31Z',
       role: 'owner',
+      profile: EMPTY_PROFILE,
     });
   });
 
@@ -219,5 +228,53 @@ describe('UpdateTenantSchema (updateCurrent)', () => {
     expect(pipe.transform({ name: 'ACME', other: 1 })).toEqual({
       name: 'ACME',
     });
+  });
+});
+
+describe('perfil de empresa', () => {
+  const pipe = new JsonBodyPipe(UpdateTenantProfileSchema);
+
+  it('normaliza: vacío borra (null), ausente no cambia, web sin esquema recibe https', () => {
+    const out = pipe.transform({ phone: ' 300 123 4567 ', city: '', website: 'acme.co' });
+    expect(out.phone).toBe('300 123 4567');
+    expect(out.city).toBeNull();
+    expect(out.website).toBe('https://acme.co');
+    expect(out.email).toBeUndefined();
+  });
+
+  it('rechaza correo, color, web y claves desconocidas inválidos', () => {
+    expect(() => pipe.transform({ email: 'no-es-correo' })).toThrow();
+    expect(() => pipe.transform({ brandColor: 'rojo' })).toThrow();
+    expect(() => pipe.transform({ website: 'javascript:alert(1)' })).toThrow();
+    expect(() => pipe.transform({ tenantId: 'otro' })).toThrow();
+  });
+
+  it('updateProfile solo actualiza las claves presentes y acota por tenant', async () => {
+    const { service, db } = setup((text) => {
+      if (text.includes('UPDATE tenants')) return { rowCount: 1, rows: [] };
+      return { rows: [tenantRow({ phone: '300', has_logo: false })] };
+    });
+    const res = await service.updateProfile(auth, { phone: '300', city: null });
+    const call = db.query.mock.calls.find((c) => String(c[0]).includes('UPDATE tenants'));
+    expect(String(call?.[0])).toContain('phone = $1');
+    expect(String(call?.[0])).toContain('city = $2');
+    expect(String(call?.[0])).not.toContain('email');
+    expect(call?.[1]).toEqual(['300', null, 't1']);
+    expect(res.profile.phone).toBe('300');
+  });
+
+  it('logo: valida tipo real del binario y tamaño', async () => {
+    const { service } = setup(() => ({ rows: [tenantRow()] }));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
+    expect(sniffLogoMime(png)).toBe('image/png');
+    const body = UploadLogoSchema.parse({ contentType: 'image/png', dataBase64: png.toString('base64') });
+    await expect(service.uploadLogo(auth, body)).resolves.toBeDefined();
+    await expect(
+      service.uploadLogo(auth, { contentType: 'image/png', dataBase64: Buffer.from('<svg onload=x>').toString('base64') }),
+    ).rejects.toBeInstanceOf(ApiError);
+    const big = Buffer.concat([png, Buffer.alloc(1024 * 1024)]);
+    await expect(
+      service.uploadLogo(auth, { contentType: 'image/png', dataBase64: big.toString('base64') }),
+    ).rejects.toBeInstanceOf(ApiError);
   });
 });

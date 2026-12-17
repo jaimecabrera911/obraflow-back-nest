@@ -1,0 +1,60 @@
+<%- include('layout/start', { title: 'Ficha - ' + spaceName, company, kind: 'Ficha técnica de espacio', issuedAt }) %>
+<h1 class="title"><%= spaceName %> <span class="badge"><%= spaceType %></span></h1>
+<p class="subtitle"><%= projectName %></p>
+
+<div class="info-grid">
+  <div><div class="k">Cliente</div><div class="v"><%= clientName %></div></div>
+  <div><div class="k">Dirección</div><div class="v"><%= clientAddress || '—' %></div></div>
+  <div><div class="k">Medidas (ancho × alto<%= dimensions.depth ? ' × fondo' : '' %>)</div>
+    <div class="v"><%= dimensions.width %> × <%= dimensions.height %><%= dimensions.depth ? ' × ' + dimensions.depth : '' %> mm</div></div>
+  <div><div class="k">Observaciones</div><div class="v"><%= dimensions.notes || '—' %></div></div>
+</div>
+
+<h2 class="section">Puntos técnicos</h2>
+<table>
+  <thead><tr><th>Instalación</th><th class="c">Requerida</th><th>Notas</th></tr></thead>
+  <tbody>
+  <% technicalPoints.forEach(function (p) { %>
+    <tr><td><%= p.label %></td><td class="c"><span class="badge <%= p.has ? 'ok' : 'no' %>"><%= p.has ? 'Sí' : 'No' %></span></td><td><%= p.notes || '—' %></td></tr>
+  <% }) %>
+  </tbody>
+</table>
+
+<h2 class="section">Distribución de módulos</h2>
+<% if (modules.length) { %>
+<table>
+  <thead><tr><th>Módulo</th><th>Tipo</th><th>Dimensiones</th><th>Apertura</th><th class="c">Puertas</th><th class="c">Cajones</th></tr></thead>
+  <tbody>
+  <% modules.forEach(function (m) { %>
+    <tr><td><strong><%= m.name %></strong></td><td><%= m.category %></td><td><%= m.size %></td><td><%= m.opening || '—' %></td><td class="c"><%= m.doors %></td><td class="c"><%= m.drawers %></td></tr>
+  <% }) %>
+  </tbody>
+</table>
+<% } else { %><p class="empty">Sin módulos registrados.</p><% } %>
+
+<h2 class="section">Materiales y acabados</h2>
+<% if (materials.length) { %>
+<table>
+  <thead><tr><th>Categoría</th><th>Material</th><th>Detalle</th></tr></thead>
+  <tbody>
+  <% materials.forEach(function (m) { %>
+    <tr><td><%= m.category %></td><td><strong><%= m.name %></strong></td><td><%= m.detail || '—' %></td></tr>
+  <% }) %>
+  </tbody>
+</table>
+<% } else { %><p class="empty">Sin materiales registrados.</p><% } %>
+
+<% if (images.length) { %>
+<h2 class="section">Planos e imágenes</h2>
+<div class="gallery">
+  <% images.forEach(function (img) { %><figure><img src="<%= img.src %>" alt="<%= img.title %>" /><figcaption><%= img.title %></figcaption></figure><% }) %>
+</div>
+<% } %>
+
+<% if (files.length) { %>
+<h2 class="section">Otros archivos adjuntos</h2>
+<table>
+  <tbody><% files.forEach(function (f) { %><tr><td><%= f.title %></td><td class="r"><span class="badge"><%= f.label %></span></td></tr><% }) %></tbody>
+</table>
+<% } %>
+<%- include('layout/end', { company }) %>

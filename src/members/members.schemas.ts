@@ -84,9 +84,36 @@ export const ListMembersQuerySchema = z.object({
         ctx.addIssue({ code: 'custom', message: SEARCH_MAX_MESSAGE });
       return search;
     }),
+  // CSV de áreas: ?area=ventas,administrativa. Vacío = sin filtro.
+  area: z
+    .preprocess(firstQueryValue, z.string().optional())
+    .transform((raw, ctx): MemberArea[] => {
+      const parts = (raw ?? '')
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => p !== '');
+      const valid = parts.filter((p): p is MemberArea =>
+        (MEMBER_AREAS as readonly string[]).includes(p),
+      );
+      if (valid.length !== parts.length)
+        ctx.addIssue({ code: 'custom', message: AREA_MESSAGE });
+      return valid;
+    }),
 });
 
 export type ListMembersQuery = z.output<typeof ListMembersQuerySchema>;
+
+export const MEMBER_AREAS = ['administrativa', 'ventas', 'mano_de_obra'] as const;
+/** Áreas que pueden ser responsables de un trato del CRM. */
+export const CRM_ASSIGNEE_AREAS = ['ventas', 'administrativa'] as const;
+export type MemberArea = (typeof MEMBER_AREAS)[number];
+export const AREA_MESSAGE =
+  'El área debe ser administrativa, ventas o mano_de_obra';
+
+const areaField = z
+  .enum(MEMBER_AREAS, { error: AREA_MESSAGE })
+  .nullish()
+  .transform((v) => v ?? null);
 
 export const DOCUMENT_TYPES = ['CC', 'CE', 'NIT', 'PASAPORTE', 'TI'] as const;
 
@@ -140,6 +167,7 @@ export const CreateMemberSchema = z
     roleId: z
       .string({ error: ROLE_ID_MESSAGE })
       .transform((val) => parseUuid(val, ROLE_ID_MESSAGE)),
+    area: areaField,
     matriculaProfesional: optionalTrimmed(80),
     especialidad: optionalTrimmed(120),
     departamentoId: optionalTrimmed(64),
@@ -220,6 +248,8 @@ export const UpdateMemberProfileSchema = z
       .string({ error: ROLE_ID_MESSAGE })
       .transform((val) => parseUuid(val, ROLE_ID_MESSAGE))
       .optional(),
+    // undefined = no cambia; null = limpia el área.
+    area: z.enum(MEMBER_AREAS, { error: AREA_MESSAGE }).nullable().optional(),
     matriculaProfesional: optionalTrimmed(80),
     especialidad: optionalTrimmed(120),
     departamentoId: optionalTrimmed(64),

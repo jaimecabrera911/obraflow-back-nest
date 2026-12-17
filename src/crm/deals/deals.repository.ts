@@ -103,6 +103,20 @@ export interface NewDealResolved {
 export class DealsRepository {
   constructor(private readonly db: DatabaseService) {}
 
+  /** Área del miembro dentro del tenant: undefined si no es miembro, null si no tiene área. */
+  async findMemberArea(
+    tenantId: string,
+    userId: string,
+  ): Promise<string | null | undefined> {
+    const row = (
+      await this.db.query<{ area: string | null }>(
+        'SELECT area FROM memberships WHERE tenant_id = $1 AND user_id = $2',
+        [tenantId, userId],
+      )
+    ).rows[0];
+    return row ? row.area : undefined;
+  }
+
   async findClientForTenant(
     clientId: string,
     tenantId: string,

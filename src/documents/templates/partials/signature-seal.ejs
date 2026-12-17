@@ -1,0 +1,9 @@
+<% if (signature) { %>
+<div class="seal">
+  <div class="t">DOCUMENTO FIRMADO Y APROBADO</div>
+  <div class="row">Firmante: <strong><%= signature.signerName %></strong> (<%= signature.signerId %>)</div>
+  <% if (sellerName) { %><div class="row">Vendedor: <strong><%= sellerName %></strong></div><% } %>
+  <div class="row">Fecha y hora: <%= signature.signedAt %></div>
+  <% if (signature.image) { %><img src="<%= signature.image %>" alt="Firma del cliente" /><% } %>
+</div>
+<% } %>

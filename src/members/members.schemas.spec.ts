@@ -23,11 +23,12 @@ function issuesOf(fn: () => unknown) {
 
 describe('ListMembersQuerySchema (listMembers de members.go)', () => {
   it('usa page=1, limit=20 y search="" por defecto', () => {
-    expect(listPipe.transform({})).toEqual({ page: 1, limit: 20, search: '' });
+    expect(listPipe.transform({})).toEqual({ page: 1, limit: 20, search: '', area: [] });
     expect(listPipe.transform({ page: '', limit: '', search: '  ' })).toEqual({
       page: 1,
       limit: 20,
       search: '',
+      area: [],
     });
   });
 
@@ -38,6 +39,7 @@ describe('ListMembersQuerySchema (listMembers de members.go)', () => {
       page: 3,
       limit: 100,
       search: 'ana',
+      area: [],
     });
   });
 
@@ -126,6 +128,15 @@ describe('query repetida (q.Get de Go usa el primer valor)', () => {
       page: 2,
       limit: 20,
       search: '',
+      area: [],
     });
+  });
+});
+
+describe('ListMembersQuerySchema area', () => {
+  it('parsea CSV de áreas y rechaza valores desconocidos', () => {
+    const ok = ListMembersQuerySchema.parse({ area: 'ventas, administrativa' });
+    expect(ok.area).toEqual(['ventas', 'administrativa']);
+    expect(ListMembersQuerySchema.safeParse({ area: 'ventas,otra' }).success).toBe(false);
   });
 });

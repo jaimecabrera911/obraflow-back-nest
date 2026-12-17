@@ -24,7 +24,7 @@ import {
   ALLOWED_DESIGN_PHOTO_MIME,
   DesignPhotoUploadInterceptor,
   MAX_DESIGN_PHOTO_BYTES,
-  sniffImageMime,
+  sniffDesignFileMime,
   type UploadedPhoto,
 } from './design-photo-upload.js';
 import {
@@ -97,7 +97,7 @@ export class DesignsController {
     await this.service.delete(auth.tenantId, id);
   }
 
-  /** multipart/form-data con el campo "file" (JPEG, PNG o WebP, máx. 2 MiB). */
+  /** multipart/form-data con el campo "file": imagen (JPEG/PNG/WebP, máx. 2 MiB) o PDF, Excel, Word, video, GLB (máx. 25 MiB). */
   @RequirePermissions('designs.manage')
   @Post(':id/photos')
   @UseInterceptors(DesignPhotoUploadInterceptor)
@@ -112,13 +112,12 @@ export class DesignsController {
     const file = files?.find((f) => f.fieldname === 'file');
     if (!file) throw photoIssue('La imagen es obligatoria');
     if (file.buffer.length === 0) throw photoIssue('La imagen está vacía');
-    const mime = sniffImageMime(file.buffer);
+    const mime = sniffDesignFileMime(file.buffer, file.originalname);
     if (!(ALLOWED_DESIGN_PHOTO_MIME as readonly string[]).includes(mime))
-      throw photoIssue('Formato no válido; solo JPEG, PNG o WebP');
-    if (
-      mime !== 'model/gltf-binary' &&
-      file.buffer.length > MAX_DESIGN_PHOTO_BYTES
-    )
+      throw photoIssue(
+        'Formato no válido; permitidos: imágenes, PDF, Excel, Word, video y GLB',
+      );
+    if (mime.startsWith('image/') && file.buffer.length > MAX_DESIGN_PHOTO_BYTES)
       throw photoIssue('La imagen no puede superar 2 MB');
     return this.service.uploadPhoto(
       auth.tenantId,
@@ -142,7 +141,13 @@ export class DesignsController {
       designId,
       photoId,
     );
+    const inline =
+      file.contentType.startsWith('image/') ||
+      file.contentType.startsWith('video/') ||
+      file.contentType === 'application/pdf' ||
+      file.contentType === 'model/gltf-binary';
     res.set({
+      ...(inline ? {} : { 'Content-Disposition': 'attachment' }),
       'Content-Type': file.contentType,
       'Content-Length': String(file.data.length),
       'Cache-Control': 'private, max-age=3600',

@@ -11,6 +11,7 @@ import { DatabaseService } from '../database/database.service.js';
 import type {
   CreateMemberBody,
   ListMembersQuery,
+  MemberArea,
   UpdateMemberProfileBody,
 } from './members.schemas.js';
 
@@ -28,6 +29,7 @@ export interface MemberItem {
   telefono?: string | null;
   activo?: boolean;
   role: RoleRef;
+  area: MemberArea | null;
   joinedAt: string;
 }
 
@@ -61,6 +63,7 @@ export interface MemberFullDetail {
   firmaUrl: string | null;
   activo: boolean;
   role: RoleRef;
+  area: MemberArea | null;
   joinedAt: string;
 }
 
@@ -79,6 +82,7 @@ interface MemberItemRow {
   activo?: boolean;
   role_id: string;
   role_name: string;
+  area: MemberArea | null;
   created_at: string;
 }
 
@@ -95,6 +99,7 @@ const toMemberItem = (row: MemberItemRow): MemberItem => ({
   ...(row.telefono !== undefined ? { telefono: row.telefono } : {}),
   ...(row.activo !== undefined ? { activo: row.activo } : {}),
   role: { id: row.role_id, name: row.role_name },
+  area: row.area ?? null,
   joinedAt: isoUtc(row.created_at),
 });
 
@@ -111,66 +116,45 @@ export class MembersRepository {
     query: ListMembersQuery,
   ): Promise<ListMembersResult> {
     const offset = (query.page - 1) * query.limit;
-    let total: number;
-    let rows: MemberItemRow[];
-
+    const params: unknown[] = [tenantId];
+    let where = 'm.tenant_id = $1';
     if (query.search !== '') {
-      const term = `%${escapeLike(query.search)}%`;
-      total =
-        (
-          await this.db.query<{ total: number }>(
-            `
-          SELECT count(*)::int AS total
-          FROM memberships m
-          INNER JOIN users u ON u.id = m.user_id
-          WHERE m.tenant_id = $1 AND (u.name ILIKE $2 OR u.email ILIKE $2 OR u.numero_documento ILIKE $2 OR u.telefono ILIKE $2)
-        `,
-            [tenantId, term],
-          )
-        ).rows[0]?.total ?? 0;
-
-      rows = (
-        await this.db.query<MemberItemRow>(
-          `
-          SELECT u.id AS user_id, u.name AS user_name, u.email,
-                 u.tipo_documento, u.numero_documento, u.telefono, u.activo,
-                 ro.id AS role_id, ro.name AS role_name, m.created_at
-          FROM memberships m
-          INNER JOIN users u ON u.id = m.user_id
-          INNER JOIN roles ro ON ro.id = m.role_id
-          WHERE m.tenant_id = $1 AND (u.name ILIKE $2 OR u.email ILIKE $2 OR u.numero_documento ILIKE $2 OR u.telefono ILIKE $2)
-          ORDER BY m.created_at, u.name
-          LIMIT $3 OFFSET $4
-        `,
-          [tenantId, term, query.limit, offset],
-        )
-      ).rows;
-    } else {
-      total =
-        (
-          await this.db.query<{ total: number }>(
-            'SELECT count(*)::int AS total FROM memberships WHERE tenant_id = $1',
-            [tenantId],
-          )
-        ).rows[0]?.total ?? 0;
-
-      rows = (
-        await this.db.query<MemberItemRow>(
-          `
-          SELECT u.id AS user_id, u.name AS user_name, u.email,
-                 u.tipo_documento, u.numero_documento, u.telefono, u.activo,
-                 ro.id AS role_id, ro.name AS role_name, m.created_at
-          FROM memberships m
-          INNER JOIN users u ON u.id = m.user_id
-          INNER JOIN roles ro ON ro.id = m.role_id
-          WHERE m.tenant_id = $1
-          ORDER BY m.created_at, u.name
-          LIMIT $2 OFFSET $3
-        `,
-          [tenantId, query.limit, offset],
-        )
-      ).rows;
+      params.push(`%${escapeLike(query.search)}%`);
+      const n = params.length;
+      where += ` AND (u.name ILIKE $${n} OR u.email ILIKE $${n} OR u.numero_documento ILIKE $${n} OR u.telefono ILIKE $${n})`;
     }
+    if (query.area.length > 0) {
+      params.push(query.area);
+      where += ` AND m.area = ANY($${params.length}::text[])`;
+    }
+
+    const total =
+      (
+        await this.db.query<{ total: number }>(
+          `SELECT count(*)::int AS total
+           FROM memberships m
+           INNER JOIN users u ON u.id = m.user_id
+           WHERE ${where}`,
+          params,
+        )
+      ).rows[0]?.total ?? 0;
+
+    const rows = (
+      await this.db.query<MemberItemRow>(
+        `
+        SELECT u.id AS user_id, u.name AS user_name, u.email,
+               u.tipo_documento, u.numero_documento, u.telefono, u.activo,
+               ro.id AS role_id, ro.name AS role_name, m.area, m.created_at
+        FROM memberships m
+        INNER JOIN users u ON u.id = m.user_id
+        INNER JOIN roles ro ON ro.id = m.role_id
+        WHERE ${where}
+        ORDER BY m.created_at, u.name
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+      `,
+        [...params, query.limit, offset],
+      )
+    ).rows;
 
     return {
       data: rows.map(toMemberItem),
@@ -241,7 +225,7 @@ export class MembersRepository {
       const row = (
         await tx.query<MemberItemRow>(
           `
-          SELECT u.id AS user_id, u.name AS user_name, u.email, ro.id AS role_id, ro.name AS role_name, m.created_at
+          SELECT u.id AS user_id, u.name AS user_name, u.email, ro.id AS role_id, ro.name AS role_name, m.area, m.created_at
           FROM memberships m
           INNER JOIN users u ON u.id = m.user_id
           INNER JOIN roles ro ON ro.id = m.role_id
@@ -328,8 +312,8 @@ export class MembersRepository {
       }
 
       await tx.query(
-        `INSERT INTO memberships (tenant_id, user_id, role_id) VALUES ($1, $2, $3)`,
-        [input.tenantId, userId, input.body.roleId],
+        `INSERT INTO memberships (tenant_id, user_id, role_id, area) VALUES ($1, $2, $3, $4)`,
+        [input.tenantId, userId, input.body.roleId, input.body.area],
       );
 
       if (input.resetTokenHash && input.resetExpiresAt) {
@@ -343,7 +327,7 @@ export class MembersRepository {
         await tx.query<MemberItemRow>(
           `
           SELECT u.id AS user_id, u.name AS user_name, u.email, u.tipo_documento, u.numero_documento, u.telefono, u.activo,
-                 ro.id AS role_id, ro.name AS role_name, m.created_at
+                 ro.id AS role_id, ro.name AS role_name, m.area, m.created_at
           FROM memberships m
           INNER JOIN users u ON u.id = m.user_id
           INNER JOIN roles ro ON ro.id = m.role_id
@@ -402,6 +386,7 @@ export class MembersRepository {
         activo: boolean | null;
         role_id: string;
         role_name: string;
+        area: MemberArea | null;
         created_at: string;
       }>(
         `
@@ -410,7 +395,7 @@ export class MembersRepository {
                u.tipo_documento, u.numero_documento, u.razon_social, u.telefono,
                u.matricula_profesional, u.especialidad, u.departamento_id, u.ciudad_id,
                u.direccion, u.firma_url, u.activo,
-               ro.id AS role_id, ro.name AS role_name, m.created_at
+               ro.id AS role_id, ro.name AS role_name, m.area, m.created_at
         FROM memberships m
         INNER JOIN users u ON u.id = m.user_id
         INNER JOIN roles ro ON ro.id = m.role_id
@@ -440,6 +425,7 @@ export class MembersRepository {
       firmaUrl: row.firma_url,
       activo: row.activo ?? true,
       role: { id: row.role_id, name: row.role_name },
+      area: row.area ?? null,
       joinedAt: isoUtc(row.created_at),
     };
   }
@@ -514,6 +500,13 @@ export class MembersRepository {
         );
       }
 
+      if (input.body.area !== undefined) {
+        await tx.query(
+          `UPDATE memberships SET area = $1, updated_at = NOW() WHERE tenant_id = $2 AND user_id = $3`,
+          [input.body.area, input.tenantId, input.userId],
+        );
+      }
+
       if (input.body.activo === false) {
         await tx.query(
           `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
@@ -550,7 +543,7 @@ export class MembersRepository {
         `
         SELECT u.id AS user_id, u.name AS user_name, u.email,
                u.tipo_documento, u.numero_documento, u.telefono, u.activo,
-               ro.id AS role_id, ro.name AS role_name, m.created_at
+               ro.id AS role_id, ro.name AS role_name, m.area, m.created_at
         FROM memberships m
         INNER JOIN users u ON u.id = m.user_id
         INNER JOIN roles ro ON ro.id = m.role_id

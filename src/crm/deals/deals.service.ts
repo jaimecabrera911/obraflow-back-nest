@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../../common/http/api-error.js';
 import { APP_CONFIG } from '../../config/config.js';
 import type { AppConfig } from '../../config/config.js';
+import { CRM_ASSIGNEE_AREAS } from '../../members/members.schemas.js';
 import { DealsRepository } from './deals.repository.js';
 import type { ListDealsQuery } from './deals.schemas.js';
 import {
@@ -54,6 +55,24 @@ export class DealsService {
     return this.findDealOrFail(id, tenantId);
   }
 
+  private async assertAssignable(
+    tenantId: string,
+    userId: string | null | undefined,
+  ): Promise<void> {
+    if (!userId) return;
+    const area = await this.repo.findMemberArea(tenantId, userId);
+    if (area === undefined) {
+      throw new ApiError(404, 'NOT_FOUND', 'El responsable no es miembro de la empresa');
+    }
+    if (area === null || !(CRM_ASSIGNEE_AREAS as readonly string[]).includes(area)) {
+      throw new ApiError(
+        400,
+        'VALIDATION_ERROR',
+        'El responsable debe pertenecer al área de ventas o administrativa',
+      );
+    }
+  }
+
   async createDeal(
     tenantId: string,
     input: CreateDealInput,
@@ -74,6 +93,7 @@ export class DealsService {
 
     const stage = input.stage ?? 'prospecting';
     assertLostReason(stage, input.lostReason);
+    await this.assertAssignable(tenantId, input.assignedUserId);
 
     const id = await this.repo.createDeal(tenantId, input, {
       branchId: branch.id,
@@ -103,6 +123,9 @@ export class DealsService {
     }
     if (input.branchId !== undefined) {
       await this.resolveActiveBranch(tenantId, input.branchId);
+    }
+    if (input.assignedUserId !== undefined) {
+      await this.assertAssignable(tenantId, input.assignedUserId);
     }
     if (input.stage !== undefined) {
       // Si el PATCH no envía lostReason, se usa el motivo ya guardado.

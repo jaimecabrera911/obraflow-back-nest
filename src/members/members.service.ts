@@ -1,3 +1,11 @@
+import { CRM_ASSIGNEE_AREAS } from './members.schemas.js';
+import type { MemberArea } from './members.schemas.js';
+
+export interface AssignableMember {
+  userId: string;
+  name: string;
+  area: MemberArea | null;
+}
 import { Injectable, Optional } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { hashPassword } from '../crypto/argon2.js';
@@ -42,6 +50,23 @@ export class MembersService {
     query: ListMembersQuery,
   ): Promise<ListMembersResult> {
     return this.repo.findMembers(auth.tenantId, query);
+  }
+
+  /** Datos mínimos de miembros activos de ventas y administrativa (sin documento, teléfono ni email). */
+  async listAssignable(
+    auth: AuthContext,
+  ): Promise<{ data: AssignableMember[] }> {
+    const res = await this.repo.findMembers(auth.tenantId, {
+      page: 1,
+      limit: 100,
+      search: '',
+      area: [...CRM_ASSIGNEE_AREAS],
+    });
+    return {
+      data: res.data
+        .filter((m) => m.activo !== false)
+        .map((m) => ({ userId: m.userId, name: m.name, area: m.area })),
+    };
   }
 
   async updateRole(

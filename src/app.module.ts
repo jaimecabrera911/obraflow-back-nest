@@ -17,6 +17,7 @@ import { CrmSurveysModule } from './crm/surveys/surveys.module.js';
 import { DailyLogsModule } from './dailylogs/dailylogs.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DesignsModule } from './designs/designs.module.js';
+import { DocumentsModule } from './documents/documents.module.js';
 import { DocsModule } from './docs/docs.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { LocationsModule } from './locations/locations.module.js';
@@ -66,6 +67,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CrmActivitiesModule,
     CrmSurveysModule,
     DesignsModule,
+    DocumentsModule,
     BudgetsModule,
     ProjectsModule,
     DailyLogsModule,

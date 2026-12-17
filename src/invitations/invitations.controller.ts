@@ -49,7 +49,12 @@ export class InvitationsController {
     @Body(new ZodValidationPipe(CreateInvitationBody))
     body: CreateInvitationBodyInput,
   ) {
-    return this.service.createInvitation(auth, body.email, body.roleId);
+    return this.service.createInvitation(
+      auth,
+      body.email,
+      body.roleId,
+      body.area,
+    );
   }
 
   @RequirePermissions('members.view')

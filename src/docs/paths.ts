@@ -528,6 +528,91 @@ export function tenantRoleMemberPaths(): M {
   };
 
   return {
+    '/tenants/current/profile': {
+      patch: opSpec(
+        'Tenants',
+        'Edita el perfil de la empresa',
+        'Razón social, NIT, teléfono, correo, sitio web, dirección, ciudad, eslogan, color de marca y pie de documentos. Solo se actualizan las claves enviadas; "" o null borra el valor. Requiere tenant.manage. Estos datos salen en los PDF.',
+        true,
+        null,
+        jsonBody(
+          objSchema(
+            {
+              legalName: strProp('Razón social', 'ACME Construcciones SAS'),
+              taxId: strProp('NIT', '901.234.567-8'),
+              phone: strProp('Teléfono', '+57 300 123 4567'),
+              email: strProp('Correo de contacto', 'contacto@acme.co'),
+              website: strProp('Sitio web (se antepone https:// si falta)', 'https://acme.co'),
+              address: strProp('Dirección', 'Cra 12 # 80-45'),
+              department: strProp('Departamento', 'Cundinamarca'),
+              city: strProp('Ciudad', 'Bogotá'),
+              tagline: strProp('Eslogan', 'Remodelación y acabados'),
+              brandColor: strProp('Color de marca #RRGGBB', '#EA580C'),
+              documentFooter: strProp('Nota al pie de los documentos', 'Gracias por confiar en nosotros'),
+            },
+            [],
+            { phone: '+57 300 123 4567', city: 'Bogotá' },
+          ),
+          true,
+        ),
+        {
+          '200': resp('Tenant con su perfil actualizado', exTenant),
+          '400': resp('Datos inválidos', exValidation),
+          '401': resp('Token faltante o inválido', exTokenInvalid),
+          '403': resp('Sin permiso tenant.manage', exForbidden),
+        },
+      ),
+    },
+    '/tenants/current/logo': {
+      get: opSpec(
+        'Tenants',
+        'Descarga el logo de la empresa',
+        'Binario PNG, JPG o WebP. Requiere tenant.view.',
+        true,
+        null,
+        null,
+        {
+          '200': { description: 'Imagen del logo' },
+          '401': resp('Token faltante o inválido', exTokenInvalid),
+          '404': resp('Sin logo', errEx(404, 'NOT_FOUND', 'La empresa no tiene logo')),
+        },
+      ),
+      put: opSpec(
+        'Tenants',
+        'Sube o reemplaza el logo',
+        'Imagen PNG, JPG o WebP de máximo 1 MB en base64. El tipo se verifica sobre el binario. Requiere tenant.manage.',
+        true,
+        null,
+        jsonBody(
+          objSchema(
+            {
+              contentType: strProp('Tipo MIME', 'image/png'),
+              dataBase64: strProp('Imagen en base64', 'iVBORw0KGgo='),
+            },
+            ['contentType', 'dataBase64'],
+            { contentType: 'image/png', dataBase64: 'iVBORw0KGgo=' },
+          ),
+          true,
+        ),
+        {
+          '200': resp('Tenant con hasLogo=true', exTenant),
+          '400': resp('Imagen inválida o mayor a 1 MB', exValidation),
+          '403': resp('Sin permiso tenant.manage', exForbidden),
+        },
+      ),
+      delete: opSpec(
+        'Tenants',
+        'Elimina el logo',
+        'Requiere tenant.manage.',
+        true,
+        null,
+        null,
+        {
+          '200': resp('Tenant sin logo', exTenant),
+          '403': resp('Sin permiso tenant.manage', exForbidden),
+        },
+      ),
+    },
     '/tenants/current': {
       get: opSpec(
         'Tenants',
@@ -811,6 +896,11 @@ export function tenantRoleMemberPaths(): M {
             'Búsqueda por coincidencia parcial en nombre o email',
             { type: 'string', example: 'luis' },
           ),
+          queryParam(
+            'area',
+            'Filtra por área (lista separada por comas): administrativa, ventas, mano_de_obra',
+            { type: 'string', example: 'ventas,administrativa' },
+          ),
         ],
         null,
         {
@@ -819,6 +909,32 @@ export function tenantRoleMemberPaths(): M {
             meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
           }),
           '400': resp('Parámetros de consulta inválidos', exValidation),
+          '401': resp('Token faltante o inválido', exTokenInvalid),
+          '403': resp(
+            'Permisos insuficientes o tenant suspendido',
+            exForbidden,
+          ),
+        },
+      ),
+    },
+    '/members/assignable': {
+      get: opSpec(
+        'Members',
+        'Lista los posibles responsables de un trato del CRM',
+        'Miembros activos de las áreas ventas y administrativa (userId, name, area). Requiere crm.deals.view.',
+        true,
+        null,
+        null,
+        {
+          '200': resp('Miembros asignables', {
+            data: [
+              {
+                userId: '3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b',
+                name: 'Luis Pérez',
+                area: 'ventas',
+              },
+            ],
+          }),
           '401': resp('Token faltante o inválido', exTokenInvalid),
           '403': resp(
             'Permisos insuficientes o tenant suspendido',
@@ -942,6 +1058,9 @@ export function tenantRoleMemberPaths(): M {
                 '6a4b2c1d-3e5f-4a7b-8c9d-0e1f2a3b4c5d',
                 { format: 'uuid' },
               ),
+              area: strProp('Área del invitado (opcional)', 'ventas', {
+                enum: ['administrativa', 'ventas', 'mano_de_obra'],
+              }),
             },
             ['email', 'roleId'],
             {
@@ -3145,6 +3264,83 @@ export function crmProjectPaths(): M {
             'Imagen no encontrada',
             errEx(404, 'NOT_FOUND', 'La imagen no existe'),
           ),
+        },
+      ),
+    },
+    '/documents/budgets/{id}/proposal.pdf': {
+      get: opSpec(
+        'Documentos',
+        'PDF de la propuesta comercial',
+        'Genera el PDF de la propuesta con plantilla EJS. Solo precios de venta (nunca costos ni márgenes). Requiere budgets.view.',
+        true,
+        [pathUUID('id', 'ID del presupuesto', '33333333-3333-4333-8333-333333333333')],
+        null,
+        {
+          '200': { description: 'Archivo PDF (application/pdf, attachment)' },
+          '401': resp('Token faltante o inválido', exTokenInvalid),
+          '403': resp('Sin permiso budgets.view', exForbidden),
+          '404': resp('Presupuesto no encontrado', errEx(404, 'NOT_FOUND', 'El presupuesto no existe')),
+          '503': resp('Chromium no disponible', errEx(503, 'PDF_UNAVAILABLE', 'No se pudo generar el PDF. Intenta de nuevo en unos minutos.')),
+        },
+      ),
+    },
+    '/documents/account-statement.pdf': {
+      post: opSpec(
+        'Documentos',
+        'PDF del estado de cuenta de una obra',
+        'Genera el estado de cuenta. Proyecto, valor del contrato y abonos llegan en el cuerpo (el portal aún no los persiste). Requiere projects.view.',
+        true,
+        null,
+        jsonBody(
+          objSchema(
+            {
+              projectName: { type: 'string', example: 'Casa Los Pinos' },
+              projectCode: { type: 'string', example: 'OB-0007' },
+              address: { type: 'string', example: 'Cra 12 # 80-45, Bogotá' },
+              clientName: { type: 'string', example: 'María Gómez' },
+              contractValue: { type: 'number', description: 'Valor total del contrato', example: 42000000 },
+              payments: {
+                type: 'array',
+                description: 'Abonos registrados (máx. 200)',
+                items: {
+                  type: 'object',
+                  properties: {
+                    date: { type: 'string', example: '2026-11-15' },
+                    method: { type: 'string', example: 'Transferencia' },
+                    amount: { type: 'number', example: 5000000 },
+                  },
+                },
+              },
+            },
+            ['projectName', 'clientName', 'contractValue', 'payments'],
+            { projectName: 'Casa Los Pinos', clientName: 'María Gómez', contractValue: 42000000, payments: [{ date: '2026-11-15', method: 'Transferencia', amount: 5000000 }] },
+          ),
+          true,
+        ),
+        {
+          '200': { description: 'Archivo PDF (application/pdf, attachment)' },
+          '400': resp('Cuerpo inválido', exValidation),
+          '401': resp('Token faltante o inválido', exTokenInvalid),
+          '403': resp('Sin permiso projects.view', exForbidden),
+        },
+      ),
+    },
+    '/documents/designs/{id}/spaces/{spaceId}/sheet.pdf': {
+      get: opSpec(
+        'Documentos',
+        'PDF de la ficha técnica de un espacio de diseño',
+        'Medidas, puntos técnicos, módulos, materiales y planos del espacio (sin costos). Requiere designs.view.',
+        true,
+        [
+          pathUUID('id', 'ID del proyecto de diseño', '11111111-1111-4111-8111-111111111111'),
+          { name: 'spaceId', in: 'path', required: true, description: 'ID del espacio', schema: { type: 'string' } },
+        ],
+        null,
+        {
+          '200': { description: 'Archivo PDF (application/pdf, attachment)' },
+          '401': resp('Token faltante o inválido', exTokenInvalid),
+          '403': resp('Sin permiso designs.view', exForbidden),
+          '404': resp('Diseño o espacio no encontrado', errEx(404, 'NOT_FOUND', 'El espacio no existe')),
         },
       ),
     },

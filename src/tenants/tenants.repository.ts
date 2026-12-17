@@ -3,15 +3,69 @@ import { ApiError } from '../common/http/api-error.js';
 import { isoUtc } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
 
+export interface TenantProfile {
+  legalName: string | null;
+  taxId: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  address: string | null;
+  department: string | null;
+  city: string | null;
+  tagline: string | null;
+  brandColor: string | null;
+  documentFooter: string | null;
+  hasLogo: boolean;
+  logoUpdatedAt: string | null;
+}
+
 export interface TenantResponse {
   id: string;
   name: string;
   status: string;
   createdAt: string;
   role: string;
+  profile: TenantProfile;
 }
 
-interface TenantWithRoleRow {
+interface ProfileRow {
+  legal_name: string | null;
+  tax_id: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  address: string | null;
+  department: string | null;
+  city: string | null;
+  tagline: string | null;
+  brand_color: string | null;
+  document_footer: string | null;
+  has_logo: boolean;
+  logo_updated_at: string | null;
+}
+
+export const PROFILE_COLUMNS = `legal_name, tax_id, phone, email, website, address, department, city, tagline,
+  brand_color, document_footer, (logo_data IS NOT NULL) AS has_logo, logo_updated_at`;
+
+export function mapProfile(row: Partial<ProfileRow>): TenantProfile {
+  return {
+    legalName: row.legal_name ?? null,
+    taxId: row.tax_id ?? null,
+    phone: row.phone ?? null,
+    email: row.email ?? null,
+    website: row.website ?? null,
+    address: row.address ?? null,
+    department: row.department ?? null,
+    city: row.city ?? null,
+    tagline: row.tagline ?? null,
+    brandColor: row.brand_color ?? null,
+    documentFooter: row.document_footer ?? null,
+    hasLogo: Boolean(row.has_logo),
+    logoUpdatedAt: row.logo_updated_at ? isoUtc(row.logo_updated_at) : null,
+  };
+}
+
+interface TenantWithRoleRow extends Partial<ProfileRow> {
   id: string;
   name: string;
   status: string;
@@ -19,7 +73,7 @@ interface TenantWithRoleRow {
   role_name: string | null;
 }
 
-interface UpdatedTenantRow {
+interface UpdatedTenantRow extends Partial<ProfileRow> {
   id: string;
   name: string;
   status: string;
@@ -40,7 +94,8 @@ export class TenantsRepository {
   ): Promise<TenantResponse> {
     const { rows } = await this.db.query<TenantWithRoleRow>(
       `
-      SELECT t.id, t.name, t.status, t.created_at, ro.name AS role_name
+      SELECT t.id, t.name, t.status, t.created_at, ro.name AS role_name,
+             ${PROFILE_COLUMNS}
       FROM tenants t
       LEFT JOIN roles ro ON ro.id = $2
       WHERE t.id = $1
@@ -58,6 +113,7 @@ export class TenantsRepository {
       status: row.status,
       createdAt: isoUtc(row.created_at),
       role: row.role_name ?? '',
+      profile: mapProfile(row),
     };
   }
 
@@ -87,7 +143,7 @@ export class TenantsRepository {
           `
           UPDATE tenants SET name = $1, updated_at = now()
           WHERE id = $2
-          RETURNING id, name, status, created_at
+          RETURNING id, name, status, created_at, ${PROFILE_COLUMNS}
         `,
           [name, tenantId],
         )
@@ -108,7 +164,60 @@ export class TenantsRepository {
         status: updated.status,
         createdAt: isoUtc(updated.created_at),
         role: roleRow?.name ?? '',
+        profile: mapProfile(updated),
       };
     });
+  }
+
+  /** Actualiza solo las claves presentes (undefined = sin cambio, null = borrar). */
+  async updateProfile(tenantId: string, roleId: string, changes: Record<string, string | null | undefined>): Promise<TenantResponse> {
+    const COLUMN: Record<string, string> = {
+      legalName: 'legal_name', taxId: 'tax_id', phone: 'phone', email: 'email', website: 'website',
+      address: 'address', department: 'department', city: 'city', tagline: 'tagline',
+      brandColor: 'brand_color', documentFooter: 'document_footer',
+    };
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === undefined || !COLUMN[key]) continue;
+      values.push(value);
+      sets.push(`${COLUMN[key]} = $${values.length}`);
+    }
+    if (sets.length > 0) {
+      values.push(tenantId);
+      const res = await this.db.query(
+        `UPDATE tenants SET ${sets.join(', ')}, updated_at = now() WHERE id = $${values.length} AND status = 'active'`,
+        values,
+      );
+      if (res.rowCount === 0) await this.findTenantWithRole(tenantId, roleId); // lanza 404/403
+    }
+    return this.findTenantWithRole(tenantId, roleId);
+  }
+
+  async setLogo(tenantId: string, roleId: string, contentType: string, data: Buffer): Promise<TenantResponse> {
+    await this.db.query(
+      `UPDATE tenants SET logo_data = $1, logo_content_type = $2, logo_updated_at = now(), updated_at = now()
+       WHERE id = $3 AND status = 'active'`,
+      [data, contentType, tenantId],
+    );
+    return this.findTenantWithRole(tenantId, roleId);
+  }
+
+  async clearLogo(tenantId: string, roleId: string): Promise<TenantResponse> {
+    await this.db.query(
+      `UPDATE tenants SET logo_data = NULL, logo_content_type = NULL, logo_updated_at = NULL, updated_at = now()
+       WHERE id = $1 AND status = 'active'`,
+      [tenantId],
+    );
+    return this.findTenantWithRole(tenantId, roleId);
+  }
+
+  async findLogo(tenantId: string): Promise<{ contentType: string; data: Buffer; updatedAt: string } | null> {
+    const { rows } = await this.db.query<{ logo_content_type: string; logo_data: Buffer; logo_updated_at: string }>(
+      'SELECT logo_content_type, logo_data, logo_updated_at FROM tenants WHERE id = $1 AND logo_data IS NOT NULL',
+      [tenantId],
+    );
+    const r = rows[0];
+    return r ? { contentType: r.logo_content_type, data: r.logo_data, updatedAt: r.logo_updated_at } : null;
   }
 }

@@ -1,0 +1,37 @@
+<%- include('layout/start', { title: 'Propuesta - ' + title, company, kind: 'Propuesta comercial', issuedAt }) %>
+<h1 class="title"><%= title %></h1>
+<p class="subtitle">Versión <%= version %> · <%= schemeLabel %></p>
+
+<div class="info-grid">
+  <div><div class="k">Cliente</div><div class="v"><%= clientName %></div></div>
+  <div><div class="k">Vendedor</div><div class="v"><%= sellerName || 'Por asignar' %></div></div>
+  <div><div class="k">Fecha de emisión</div><div class="v"><%= issuedAt %></div></div>
+  <div><div class="k">Estado</div><div class="v"><%= signature ? 'Aprobada y firmada' : 'Pendiente de firma' %></div></div>
+</div>
+
+<h2 class="section">Alcance y desglose por secciones</h2>
+<% chapters.forEach(function (ch) { %>
+<div class="chapter">
+  <div class="chapter-head"><span><%= ch.name %></span><span><%= ch.total %></span></div>
+  <table>
+    <thead><tr><th>Descripción</th><th class="c">Cantidad</th><th class="r">Valor unitario</th><th class="r">Total</th></tr></thead>
+    <tbody>
+    <% ch.items.forEach(function (it) { %>
+      <tr><td><%= it.description %></td><td class="c"><%= it.quantity %> <%= it.unit %></td><td class="r"><%= it.unitPrice %></td><td class="r"><strong><%= it.total %></strong></td></tr>
+    <% }) %>
+    <% if (!ch.items.length) { %><tr><td colspan="4" class="empty">Sin partidas en esta sección.</td></tr><% } %>
+    </tbody>
+  </table>
+</div>
+<% }) %>
+
+<table class="totals">
+  <% totals.forEach(function (t) { %><tr><td><%= t.label %></td><td class="r"><strong><%= t.value %></strong></td></tr><% }) %>
+  <tr class="grand"><td>TOTAL</td><td class="r"><%= grandTotal %></td></tr>
+</table>
+
+<h2 class="section">Condiciones de pago y ejecución</h2>
+<ol class="terms"><% terms.forEach(function (t) { %><li><%= t %></li><% }) %></ol>
+
+<%- include('partials/signature-seal', { signature, sellerName }) %>
+<%- include('layout/end', { company }) %>

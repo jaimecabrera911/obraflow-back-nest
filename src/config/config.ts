@@ -16,6 +16,9 @@ export interface AppConfig {
   smtpTlsInsecure: boolean;
   mailFrom: string;
   defaultCurrency: string;
+  /** Identidad opcional del emisor en documentos PDF. */
+  companyTaxId: string;
+  companyTagline: string;
 }
 
 export class ConfigError extends Error {}
@@ -150,6 +153,8 @@ export function loadConfig(
     smtpTlsInsecure,
     mailFrom,
     defaultCurrency,
+    companyTaxId: get('COMPANY_TAX_ID', '').trim(),
+    companyTagline: get('COMPANY_TAGLINE', '').trim(),
   };
 }
 
