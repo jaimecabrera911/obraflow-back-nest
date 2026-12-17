@@ -94,6 +94,15 @@ function optionalUuid(message: string) {
 const optionalBranchId = optionalUuid(BRANCH_ID_MESSAGE).transform(
   (value) => value ?? undefined,
 );
+/** persona | empresa; ausente o null = no enviado. */
+const documentTypeField = z
+  .enum(['CC', 'CE', 'NIT', 'PA', 'OTRO'], { error: 'El tipo de documento no es válido' })
+  .nullish()
+  .transform((value) => value ?? undefined);
+const clientTypeField = z
+  .enum(['person', 'company'], { error: 'El tipo de cliente debe ser person o company' })
+  .nullish()
+  .transform((value) => value ?? undefined);
 const optionalDepartmentId = optionalUuid('El ID del departamento debe ser un UUID válido');
 const optionalCityId = optionalUuid('El ID de la ciudad debe ser un UUID válido');
 
@@ -123,6 +132,10 @@ export const CreateClientSchema = z.object(
   {
     branchId: optionalBranchId,
     name: requiredName(2, 150, 'El nombre debe tener entre 2 y 150 caracteres'),
+    clientType: clientTypeField,
+    documentType: documentTypeField,
+    firstName: optionalText(100, 'Los nombres no pueden superar 100 caracteres'),
+    lastName: optionalText(100, 'Los apellidos no pueden superar 100 caracteres'),
     taxId: optionalText(
       30,
       'El identificador fiscal no puede superar 30 caracteres',
@@ -153,6 +166,10 @@ const UpdateClientObject = z.object(
   {
     branchId: optionalBranchId,
     name: optionalName(2, 150, 'El nombre debe tener entre 2 y 150 caracteres'),
+    clientType: clientTypeField,
+    documentType: documentTypeField,
+    firstName: optionalText(100, 'Los nombres no pueden superar 100 caracteres'),
+    lastName: optionalText(100, 'Los apellidos no pueden superar 100 caracteres'),
     taxId: optionalText(
       30,
       'El identificador fiscal no puede superar 30 caracteres',
@@ -176,6 +193,10 @@ const OPTIONAL_UPDATE_KEYS = [
   'city',
   'departmentId',
   'cityId',
+  'clientType',
+  'documentType',
+  'firstName',
+  'lastName',
   'notes',
 ] as const;
 

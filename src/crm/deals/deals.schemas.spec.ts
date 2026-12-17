@@ -221,7 +221,7 @@ describe('CreateDealBodySchema', () => {
     ]);
   });
 
-  it('assignedUserId: UUID o null; notes: máximo 2000 caracteres', () => {
+  it('assignedUserId: UUID o null; notes: máximo 10000 caracteres', () => {
     expect(
       issues(() =>
         parse(CreateDealBodySchema, { ...validCreate, assignedUserId: 'nope' }),
@@ -248,7 +248,7 @@ describe('CreateDealBodySchema', () => {
       issues(() =>
         parse(CreateDealBodySchema, {
           ...validCreate,
-          notes: 'x'.repeat(2001),
+          notes: 'x'.repeat(10001),
         }),
       ),
     ).toEqual([{ path: 'notes', message: DEAL_MESSAGES.notes }]);

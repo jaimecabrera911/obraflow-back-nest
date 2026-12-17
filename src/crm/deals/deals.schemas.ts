@@ -17,7 +17,7 @@ export const DEAL_MESSAGES = {
   currency: 'La moneda debe ser un código ISO de 3 letras',
   estimatedValue: 'El valor estimado no puede ser negativo',
   expectedCloseDate: 'La fecha de cierre debe ser ISO 8601 UTC',
-  notes: 'Las notas no pueden superar 2000 caracteres',
+  notes: 'Las notas no pueden superar 10000 caracteres',
   lostReason: 'El motivo de pérdida debe tener entre 5 y 500 caracteres',
   search: 'El término de búsqueda no puede superar 100 caracteres',
   sort: 'El campo de orden no es válido',
@@ -114,7 +114,7 @@ export const CreateDealBodySchema = z.object({
   estimatedValue: optionalPlain(estimatedValueField),
   expectedCloseDate: expectedCloseDateField,
   assignedUserId: uuidField(DEAL_MESSAGES.assignedUserId).nullable().optional(),
-  notes: trimmedText(DEAL_MESSAGES.notes, 0, 2000).nullable().optional(),
+  notes: trimmedText(DEAL_MESSAGES.notes, 0, 10000).nullable().optional(),
   lostReason: optionalPlain(trimmedText(DEAL_MESSAGES.lostReason, 5, 500)),
 });
 export type CreateDealBody = z.infer<typeof CreateDealBodySchema>;
@@ -135,7 +135,7 @@ export const UpdateDealBodySchema = z
     assignedUserId: uuidField(DEAL_MESSAGES.assignedUserId)
       .nullable()
       .optional(),
-    notes: trimmedText(DEAL_MESSAGES.notes, 0, 2000).nullable().optional(),
+    notes: trimmedText(DEAL_MESSAGES.notes, 0, 10000).nullable().optional(),
     lostReason: optionalPlain(trimmedText(DEAL_MESSAGES.lostReason, 5, 500)),
   })
   .refine((body) => Object.values(body).some((v) => v !== undefined), {

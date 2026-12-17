@@ -24,6 +24,10 @@ export interface ClientResponse {
   branchId: string;
   branch: BranchSummary;
   name: string;
+  clientType: 'person' | 'company';
+  documentType: string | null;
+  firstName: string | null;
+  lastName: string | null;
   taxId: string | null;
   email: string | null;
   phone: string | null;
@@ -79,6 +83,10 @@ export interface ContactInput {
 export interface CreateClientInput {
   branchId?: string;
   name: string;
+  clientType?: 'person' | 'company';
+  documentType?: string;
+  firstName?: string | null;
+  lastName?: string | null;
   taxId?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -94,6 +102,10 @@ export interface CreateClientInput {
 export interface UpdateClientInput {
   branchId?: string;
   name?: string;
+  clientType?: 'person' | 'company';
+  documentType?: string;
+  firstName?: string | null;
+  lastName?: string | null;
   taxId?: string | null;
   email?: string | null;
   phone?: string | null;

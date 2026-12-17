@@ -3,6 +3,7 @@ import { ApiError } from '../../common/http/api-error.js';
 import { paginationMeta } from '../../common/http/helpers.js';
 import { LocationsService } from '../../locations/locations.service.js';
 import { ClientsRepository } from './clients.repository.js';
+import { resolveIdentity } from './clients.identity.js';
 import type {
   BranchStatus,
   ClientDetailResponse,
@@ -60,7 +61,7 @@ export class ClientsService {
       input.departmentId,
       input.cityId,
     );
-    const id = await this.repo.createClient(tenantId, branch.id, input);
+    const id = await this.repo.createClient(tenantId, branch.id, { ...input, ...resolveIdentity(input) });
     return this.getClientById(tenantId, id);
   }
 
@@ -79,7 +80,10 @@ export class ClientsService {
       input.departmentId === undefined ? current.departmentId : input.departmentId,
       input.cityId === undefined ? current.cityId : input.cityId,
     );
-    await this.repo.updateClient(id, tenantId, { ...input, branchId });
+    const touchesIdentity =
+      input.name !== undefined || input.clientType !== undefined || input.firstName !== undefined || input.lastName !== undefined;
+    const identity = touchesIdentity ? resolveIdentity(input, current) : {};
+    await this.repo.updateClient(id, tenantId, { ...input, ...identity, branchId });
     return this.getClientById(tenantId, id);
   }
 

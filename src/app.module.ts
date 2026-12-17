@@ -33,6 +33,7 @@ import { SecurityGuard } from './security/security.guard.js';
 import { SecurityModule } from './security/security.module.js';
 import { TenantsModule } from './tenants/tenants.module.js';
 import { TimeclockModule } from './timeclock/timeclock.module.js';
+import { CommentsModule } from './comments/comments.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -77,6 +78,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CostingModule,
     ScheduleModule,
     TimeclockModule,
+    CommentsModule,
     DocsModule,
   ],
   controllers: [AppController],

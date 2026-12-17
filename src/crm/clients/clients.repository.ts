@@ -21,7 +21,7 @@ const TAX_ID_CONFLICT_MESSAGE =
 
 /** Fila de clientes con su sucursal (clientSelectSQL de Go). Alias para no chocar los "id". */
 const CLIENT_SELECT_SQL = `
-		SELECT c.id, c.branch_id, c.name, c.tax_id, c.email, c.phone, c.address, c.city, c.department_id, c.city_id, c.notes, c.status,
+		SELECT c.id, c.branch_id, c.name, c.client_type, c.document_type, c.first_name, c.last_name, c.tax_id, c.email, c.phone, c.address, c.city, c.department_id, c.city_id, c.notes, c.status,
 		       c.created_at, c.updated_at, b.id AS branch_ref_id, b.name AS branch_name, b.code AS branch_code,
 		       (SELECT count(*)::int FROM crm_deals d WHERE d.client_id = c.id) AS deals_count
 		FROM crm_clients c
@@ -32,6 +32,10 @@ interface ClientRow {
   id: string;
   branch_id: string;
   name: string;
+  client_type: 'person' | 'company';
+  document_type: string | null;
+  first_name: string | null;
+  last_name: string | null;
   tax_id: string | null;
   email: string | null;
   phone: string | null;
@@ -71,6 +75,10 @@ function mapClient(row: ClientRow): ClientResponse {
       code: row.branch_code,
     },
     name: row.name,
+    clientType: row.client_type,
+    documentType: row.document_type,
+    firstName: row.first_name,
+    lastName: row.last_name,
     taxId: row.tax_id,
     email: row.email,
     phone: row.phone,
@@ -209,13 +217,16 @@ export class ClientsRepository {
       let clientId: string;
       try {
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO crm_clients (tenant_id, branch_id, name, tax_id, email, phone, address, city, department_id, city_id, notes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          `INSERT INTO crm_clients (tenant_id, branch_id, name, client_type, first_name, last_name, tax_id, email, phone, address, city, department_id, city_id, notes, document_type)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 			RETURNING id`,
           [
             tenantId,
             branchId,
             input.name,
+            input.clientType ?? 'person',
+            input.firstName ?? null,
+            input.lastName ?? null,
             input.taxId ?? null,
             input.email ?? null,
             input.phone ?? null,
@@ -224,6 +235,7 @@ export class ClientsRepository {
             input.departmentId ?? null,
             input.cityId ?? null,
             input.notes ?? null,
+            input.documentType ?? null,
           ],
         );
         clientId = rows[0].id;
@@ -273,6 +285,10 @@ export class ClientsRepository {
 
     if (input.branchId !== undefined) add('branch_id', input.branchId);
     if (input.name !== undefined) add('name', input.name);
+    if (input.clientType !== undefined) add('client_type', input.clientType);
+    if (input.documentType !== undefined) add('document_type', input.documentType);
+    if (input.firstName !== undefined) add('first_name', input.firstName);
+    if (input.lastName !== undefined) add('last_name', input.lastName);
     if (input.taxId !== undefined) add('tax_id', input.taxId);
     if (input.email !== undefined) add('email', input.email);
     if (input.phone !== undefined) add('phone', input.phone);
