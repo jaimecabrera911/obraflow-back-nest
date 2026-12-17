@@ -11,6 +11,7 @@ import {
   vi,
 } from 'vitest';
 import { ApiErrorFilter } from '../common/http/api-error.filter.js';
+import { DatabaseService } from '../database/database.service.js';
 import { AuthContext } from '../security/auth-context.js';
 import { ScheduleController } from './schedule.controller.js';
 import { ScheduleService } from './schedule.service.js';
@@ -38,7 +39,11 @@ describe('ScheduleController (HTTP)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [ScheduleController],
-      providers: [{ provide: ScheduleService, useValue: service }],
+      providers: [
+        { provide: ScheduleService, useValue: service },
+        // El ProjectScopeGuard consulta la asignación: aquí el usuario está asignado.
+        { provide: DatabaseService, useValue: { query: async () => ({ rowCount: 1 }) } },
+      ],
     }).compile();
     app = moduleRef.createNestApplication();
     // Mismo envelope de error que el resto de la API (statusCode, error, message, details).

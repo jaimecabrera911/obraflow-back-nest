@@ -3267,6 +3267,41 @@ export function crmProjectPaths(): M {
         },
       ),
     },
+    '/crm/projects/{id}/team': {
+      get: opSpec(
+        'Proyectos',
+        'Equipo asignado a la obra',
+        'Personas asignadas. Sin projects.view_all solo se accede a obras donde el usuario está asignado (404 en otro caso). Requiere projects.view.',
+        true,
+        [pathUUID('id', 'ID de la obra', '55555555-5555-4555-8555-555555555555')],
+        null,
+        {
+          '200': resp('Equipo de la obra', { items: [{ userId: '7aab66c7-c843-47f8-8c4e-447258fc52f8', name: 'Luis Residente', email: 'luis@acme.co', area: 'mano_de_obra' }] }),
+          '404': resp('Obra no encontrada o no asignada', errEx(404, 'NOT_FOUND', 'El proyecto no existe')),
+        },
+      ),
+      put: opSpec(
+        'Proyectos',
+        'Reemplaza el equipo de la obra',
+        'Define exactamente quién queda asignado (ids de miembros del tenant; los demás se ignoran). Requiere projects.manage.',
+        true,
+        [pathUUID('id', 'ID de la obra', '55555555-5555-4555-8555-555555555555')],
+        jsonBody(
+          objSchema(
+            { userIds: { type: 'array', items: { type: 'string', format: 'uuid' }, description: 'Usuarios asignados' } },
+            ['userIds'],
+            { userIds: ['7aab66c7-c843-47f8-8c4e-447258fc52f8'] },
+          ),
+          true,
+        ),
+        {
+          '200': resp('Equipo actualizado', { items: [] }),
+          '400': resp('Datos inválidos', exValidation),
+          '403': resp('Sin permiso projects.manage', exForbidden),
+          '404': resp('Obra no encontrada', errEx(404, 'NOT_FOUND', 'El proyecto no existe')),
+        },
+      ),
+    },
     '/documents/budgets/{id}/proposal.pdf': {
       get: opSpec(
         'Documentos',

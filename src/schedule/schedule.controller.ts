@@ -7,7 +7,9 @@ import {
   Param,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
+import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { StrictJsonBodyPipe, UuidParamPipe } from './decode.pipes.js';
@@ -32,6 +34,7 @@ const TASK_ID_MESSAGE = 'El ID de la tarea debe ser un UUID válido';
  * Rutas del cronograma (prefijo api/v1 lo aplica main.ts). Ninguna es pública.
  * Las rutas estáticas van antes que las paramétricas; aquí no hay colisión (`/move` y `/comments` son sufijos fijos).
  */
+@UseGuards(ProjectScopeGuard)
 @Controller('crm/projects/:projectId/schedule')
 export class ScheduleController {
   constructor(private readonly service: ScheduleService) {}

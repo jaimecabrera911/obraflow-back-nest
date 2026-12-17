@@ -223,15 +223,17 @@ export class ProjectsRepository {
     return { currency: quote.currency, total: quote.total, items };
   }
 
-  async listProjects(tenantId: string): Promise<ProjectResponse[]> {
+  /** Con `onlyUserId` devuelve solo las obras asignadas a ese usuario. */
+  async listProjects(tenantId: string, onlyUserId?: string): Promise<ProjectResponse[]> {
     const { rows } = await this.db.query<ProjectRow>(
       `
 		SELECT ${PROJECT_COLUMNS}
 		FROM projects
 		WHERE tenant_id = $1
+		  AND ($2::uuid IS NULL OR id IN (SELECT project_id FROM project_members WHERE user_id = $2 AND tenant_id = $1))
 		ORDER BY created_at DESC
 	`,
-      [tenantId],
+      [tenantId, onlyUserId ?? null],
     );
     // Igual que el Go: el SELECT no trae budget_id; budgetItemsCount queda en 0.
     return rows.map((row) => toProjectResponse(row, 0));
@@ -458,5 +460,39 @@ export class ProjectsRepository {
         budgetItems,
       };
     });
+  }
+
+  async listTeam(tenantId: string, projectId: string): Promise<{ userId: string; name: string; email: string; area: string | null }[]> {
+    const { rows } = await this.db.query<{ user_id: string; name: string; email: string; area: string | null }>(
+      `SELECT pm.user_id, u.name, u.email, m.area
+       FROM project_members pm
+       JOIN users u ON u.id = pm.user_id
+       LEFT JOIN memberships m ON m.user_id = pm.user_id AND m.tenant_id = pm.tenant_id
+       WHERE pm.project_id = $1 AND pm.tenant_id = $2
+       ORDER BY u.name`,
+      [projectId, tenantId],
+    );
+    return rows.map((r) => ({ userId: r.user_id, name: r.name, email: r.email, area: r.area }));
+  }
+
+  /** Reemplaza el equipo. Ignora ids que no son miembros activos del tenant (devuelve los aceptados). */
+  async replaceTeam(tenantId: string, projectId: string, userIds: string[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.query('DELETE FROM project_members WHERE project_id = $1 AND tenant_id = $2', [projectId, tenantId]);
+      if (userIds.length === 0) return;
+      await tx.query(
+        `INSERT INTO project_members (project_id, user_id, tenant_id)
+         SELECT $1, m.user_id, $2 FROM memberships m WHERE m.tenant_id = $2 AND m.user_id = ANY($3::uuid[])
+         ON CONFLICT DO NOTHING`,
+        [projectId, tenantId, userIds],
+      );
+    });
+  }
+
+  async addMember(tenantId: string, projectId: string, userId: string): Promise<void> {
+    await this.db.query(
+      'INSERT INTO project_members (project_id, user_id, tenant_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [projectId, userId, tenantId],
+    );
   }
 }

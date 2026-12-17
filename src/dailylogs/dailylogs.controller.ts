@@ -10,10 +10,12 @@ import {
   Res,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { AuthContext } from '../security/auth-context.js';
+import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import { DailyLogPhotoInterceptor } from './dailylogs.photo-upload.interceptor.js';
 import { DailyLogsService } from './dailylogs.service.js';
@@ -41,6 +43,7 @@ export function writePhotoFile(res: Response, file: PhotoFile): void {
 }
 
 /** Rutas privadas de bitácora: `/api/v1/crm/projects/:id/daily-logs`. */
+@UseGuards(ProjectScopeGuard)
 @Controller('crm/projects/:id/daily-logs')
 export class DailyLogsController {
   constructor(private readonly logs: DailyLogsService) {}

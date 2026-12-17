@@ -147,6 +147,16 @@ export const PERMISSIONS_CATALOG = [
     description: 'Convertir tratos ganados en obras y crear proyectos',
   },
   {
+    key: 'projects.view_all',
+    group: 'projects',
+    description: 'Ver todas las obras (sin este permiso solo se ven las asignadas)',
+  },
+  {
+    key: 'projects.manage',
+    group: 'projects',
+    description: 'Asignar personas a las obras y gestionar su equipo',
+  },
+  {
     key: 'costing.view',
     group: 'costing',
     description: 'Ver análisis de costos y registrar gastos de obra',

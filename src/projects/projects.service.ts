@@ -22,8 +22,23 @@ const PROJECT_CODE_REGEX = /^[A-Za-z0-9._-]+$/;
 export class ProjectsService {
   constructor(private readonly repo: ProjectsRepository) {}
 
-  listProjects(tenantId: string): Promise<ProjectResponse[]> {
-    return this.repo.listProjects(tenantId);
+  listProjects(tenantId: string, onlyUserId?: string): Promise<ProjectResponse[]> {
+    return this.repo.listProjects(tenantId, onlyUserId);
+  }
+
+  listTeam(tenantId: string, projectId: string) {
+    return this.repo.listTeam(tenantId, projectId);
+  }
+
+  async setTeam(tenantId: string, projectId: string, userIds: string[]) {
+    await this.getProject(tenantId, projectId); // 404 si la obra no es de este tenant
+    await this.repo.replaceTeam(tenantId, projectId, [...new Set(userIds)]);
+    return this.repo.listTeam(tenantId, projectId);
+  }
+
+  /** Quien crea una obra queda asignado a ella; si no, un usuario sin projects.view_all la perdería de vista. */
+  addMember(tenantId: string, projectId: string, userId: string) {
+    return this.repo.addMember(tenantId, projectId, userId);
   }
 
   async createDirectProject(

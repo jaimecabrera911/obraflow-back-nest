@@ -10,10 +10,12 @@ import {
   Res,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { parseUuid } from '../common/http/helpers.js';
 import { validationError } from '../common/http/api-error.js';
+import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import type { AuthContext } from '../security/auth-context.js';
 import {
@@ -36,6 +38,7 @@ const MSG_RECEIPT_ID = 'El ID del comprobante debe ser un UUID válido';
 const MSG_CHANGE_ORDER_ID =
   'El ID de la orden de cambio debe ser un UUID válido';
 
+@UseGuards(ProjectScopeGuard)
 @Controller('crm/projects/:id')
 export class CostingController {
   constructor(private readonly service: CostingService) {}
