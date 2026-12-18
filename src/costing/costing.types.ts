@@ -31,6 +31,8 @@ export interface Expense {
   registeredBy: string;
   amount: number;
   receiptUrl: string;
+  /** Ausente cuando no hay proveedor del directorio. */
+  supplierId?: string;
   vendor: string;
   date: string;
   /** Ausente cuando es null (`omitempty` en Go). */
@@ -96,6 +98,7 @@ export interface CreateExpenseInput {
   registeredBy: string;
   amount: number;
   receiptUrl: string;
+  supplierId?: string | null;
   vendor: string;
   date: string;
   notes: string | null;

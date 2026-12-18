@@ -137,7 +137,19 @@ describe('UpdateCatalogItemBody', () => {
 
 describe('ListCatalogQuery', () => {
   it('accepts an empty category and reports an invalid one with the list message', () => {
-    expect(run(ListCatalogQuery, {})).toEqual({ category: '', search: '' });
+    expect(run(ListCatalogQuery, {})).toEqual({
+      category: '',
+      search: '',
+      kind: '',
+      groupId: '',
+      supplierId: '',
+      availability: '',
+    });
+    expect(
+      issuesOf(ListCatalogQuery, { kind: 'otro', availability: 'x' }).map(
+        (i) => i.path,
+      ),
+    ).toEqual(['kind', 'availability']);
     expect(
       issuesOf(ListCatalogQuery, {
         category: 'otros',

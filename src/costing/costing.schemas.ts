@@ -39,6 +39,7 @@ export const ExpenseBody = z.object({
   registeredBy: text,
   amount,
   receiptUrl: text,
+  supplierId: optionalText,
   vendor: text,
   date: text,
   notes: optionalText,

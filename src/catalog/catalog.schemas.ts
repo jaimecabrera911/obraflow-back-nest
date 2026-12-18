@@ -5,6 +5,7 @@ import { parseUuid } from '../common/http/helpers.js';
 // httpx.DecodeJSON; en Go ese error va sin path, aquí va en el campo (ver informe).
 const JSON_INVALID = 'JSON inválido';
 const ID_MESSAGE = 'El ID del insumo debe ser un UUID válido';
+const TAX_ID_MESSAGE = 'Los IDs de impuestos deben ser UUID válidos';
 const CATEGORY_MESSAGE =
   'Categoría inválida; use material, labor, subcontract o equipment';
 const CATEGORY_QUERY_MESSAGE = 'Categoría inválida';
@@ -17,6 +18,18 @@ export const CATALOG_CATEGORIES = [
   'equipment',
 ] as const;
 export type CatalogCategory = (typeof CATALOG_CATEGORIES)[number];
+
+export const CATALOG_KINDS = ['insumo', 'acabado'] as const;
+export type CatalogKind = (typeof CATALOG_KINDS)[number];
+export const OFFER_AVAILABILITY = [
+  'in_stock',
+  'on_request',
+  'out_of_stock',
+] as const;
+export type OfferAvailability = (typeof OFFER_AVAILABILITY)[number];
+
+const KIND_MESSAGE = 'Tipo inválido; use insumo o acabado';
+const SWATCH_MESSAGE = 'El color de muestra debe ser un hex como #A67B5B';
 
 /** utf8.RuneCountInString de Go: cuenta code points, no unidades UTF-16. */
 function runeLength(s: string): number {
@@ -110,6 +123,51 @@ const itemFields = {
   code: optionalTrimmed(40),
   suggestedSupplier: optionalTrimmed(150),
   notes: optionalTrimmed(500),
+  priceIncludesTax: z.boolean({ error: JSON_INVALID }).nullish(),
+  // undefined = conservar el valor actual al editar; null o "" = borrarlo.
+  kind: z.enum(CATALOG_KINDS, { error: KIND_MESSAGE }).optional(),
+  groupId: z
+    .string({ error: JSON_INVALID })
+    .nullish()
+    .transform((raw, ctx) => {
+      if (raw === undefined) return undefined;
+      if (raw === null || raw.trim() === '') return null;
+      try {
+        return parseUuid(raw, 'El grupo debe ser un UUID válido');
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'El grupo debe ser un UUID válido',
+        });
+        return z.NEVER;
+      }
+    }),
+  groupName: optionalTrimmed(60),
+  subgroup: optionalTrimmed(60),
+  brand: optionalTrimmed(80),
+  color: optionalTrimmed(80),
+  finish: optionalTrimmed(80),
+  swatchHex: z
+    .string({ error: JSON_INVALID })
+    .trim()
+    .refine((s) => s === '' || /^#[0-9a-fA-F]{6}$/.test(s), {
+      error: SWATCH_MESSAGE,
+    })
+    .transform((s) => (s === '' ? null : s.toUpperCase()))
+    .nullish(),
+  taxIds: z
+    .array(z.string({ error: JSON_INVALID }), { error: JSON_INVALID })
+    .max(10, 'Un insumo admite hasta 10 impuestos')
+    .nullish()
+    .transform((ids, ctx) => {
+      if (!ids) return undefined;
+      try {
+        return [...new Set(ids.map((id) => parseUuid(id, TAX_ID_MESSAGE)))];
+      } catch {
+        ctx.addIssue({ code: 'custom', message: TAX_ID_MESSAGE });
+        return z.NEVER;
+      }
+    }),
 };
 
 /** Cuerpo de POST /catalog. El orden de las claves fija el orden de los issues (igual que Go). */
@@ -142,5 +200,66 @@ export const ListCatalogQuery = z.object({
     .preprocess(firstNonEmpty, z.string().optional())
     .transform((s) => (s ?? '').trim())
     .refine((s) => runeLength(s) <= 100, { error: SEARCH_MESSAGE }),
+  kind: z.preprocess(
+    firstNonEmpty,
+    z
+      .string()
+      .optional()
+      .transform((s) => (s ?? '').trim())
+      .refine(
+        (s) => s === '' || (CATALOG_KINDS as readonly string[]).includes(s),
+        {
+          error: KIND_MESSAGE,
+        },
+      ),
+  ),
+  groupId: z.preprocess(
+    firstNonEmpty,
+    z
+      .string()
+      .optional()
+      .transform((s, ctx) => {
+        if (!s) return '';
+        try {
+          return parseUuid(s, 'El grupo debe ser un UUID válido');
+        } catch {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'El grupo debe ser un UUID válido',
+          });
+          return z.NEVER;
+        }
+      }),
+  ),
+  supplierId: z.preprocess(
+    firstNonEmpty,
+    z
+      .string()
+      .optional()
+      .transform((s, ctx) => {
+        if (!s) return '';
+        try {
+          return parseUuid(s, 'El proveedor debe ser un UUID válido');
+        } catch {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'El proveedor debe ser un UUID válido',
+          });
+          return z.NEVER;
+        }
+      }),
+  ),
+  availability: z.preprocess(
+    firstNonEmpty,
+    z
+      .string()
+      .optional()
+      .transform((s) => (s ?? '').trim())
+      .refine(
+        (s) =>
+          s === '' || (OFFER_AVAILABILITY as readonly string[]).includes(s),
+        { error: 'Disponibilidad inválida' },
+      ),
+  ),
 });
 export type ListCatalogQueryInput = z.output<typeof ListCatalogQuery>;

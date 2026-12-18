@@ -38,6 +38,11 @@ export function isForeignKeyViolation(err: unknown): boolean {
   return sqlState(err) === '23503';
 }
 
+/** SQLSTATE 23001 (restrict_violation): lo que lanza ON DELETE RESTRICT, distinto de 23503. */
+export function isRestrictViolation(err: unknown): boolean {
+  return sqlState(err) === '23001';
+}
+
 const HEX32 = /^[0-9a-fA-F]{32}$/;
 const HEX_DASHED =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;

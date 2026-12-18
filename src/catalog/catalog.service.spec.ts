@@ -39,6 +39,25 @@ function fakeRepo(initial: CatalogItem[] = []) {
           unitCost: input.unitCost,
           suggestedSupplier: input.suggestedSupplier,
           notes: input.notes,
+          priceIncludesTax: false,
+          kind: 'insumo',
+          groupId: null,
+          groupName: null,
+          groupPath: null,
+          subgroup: null,
+          brand: null,
+          color: null,
+          finish: null,
+          swatchHex: null,
+          offers: [],
+          priceMin: null,
+          priceMax: null,
+          suggestedPrice: null,
+          priceSource: null,
+          taxes: [],
+          unitCostBeforeTax: 0,
+          unitCostWithTax: 0,
+          taxPercentage: 0,
           createdAt: now,
           updatedAt: now,
         };
@@ -105,6 +124,25 @@ describe('CatalogService (port de TestCatalogHandler)', () => {
         unitCost: 3450000,
         suggestedSupplier: null,
         notes: null,
+        priceIncludesTax: false,
+        kind: 'insumo',
+        groupId: null,
+        groupName: null,
+        groupPath: null,
+        subgroup: null,
+        brand: null,
+        color: null,
+        finish: null,
+        swatchHex: null,
+        offers: [],
+        priceMin: null,
+        priceMax: null,
+        suggestedPrice: null,
+        priceSource: null,
+        taxes: [],
+        unitCostBeforeTax: 3450000,
+        unitCostWithTax: 3450000,
+        taxPercentage: 0,
         createdAt: '2026-12-10T09:00:00Z',
         updatedAt: '2026-12-10T09:00:00Z',
       },
@@ -177,6 +215,8 @@ describe('CatalogController presentation', () => {
       code: null,
       suggestedSupplier: 'Cantera',
       notes: undefined,
+      taxIds: undefined,
+      groupId: undefined,
       id: undefined,
     })) as Record<string, unknown>;
 
@@ -189,7 +229,97 @@ describe('CatalogController presentation', () => {
   it('list responds with { data: [] } when the tenant has no items', async () => {
     const controller = new CatalogController(serviceWith(fakeRepo()));
     await expect(
-      controller.list(AUTH, { category: '', search: '' }),
+      controller.list(AUTH, {
+        category: '',
+        search: '',
+        kind: '',
+        groupId: '',
+        supplierId: '',
+        availability: '',
+      }),
     ).resolves.toEqual({ data: [] });
+  });
+});
+
+describe('CatalogController unified catalog', () => {
+  const OFFER = {
+    offeringId: 'o1',
+    supplierId: 's1',
+    supplierName: 'Madecentro',
+    supplierSku: 'MC-RD-15RH',
+    leadTimeDays: 1,
+    minOrderQty: 1,
+    availability: 'in_stock' as const,
+    stockQuantity: 42,
+    unitPrice: 188000,
+    isPreferred: true,
+    isBestPrice: true,
+    notes: null,
+  };
+
+  async function listWith(permissions: string[]) {
+    const repo = fakeRepo();
+    await serviceWith(repo).create('t1', 'u1', {
+      code: 'ACA-TAB-015',
+      name: 'Melamina RH 15mm',
+      category: 'material',
+      unit: 'lámina',
+      unitCost: 188000,
+      suggestedSupplier: null,
+      notes: null,
+      kind: 'acabado',
+    });
+    repo.items[0] = {
+      ...repo.items[0],
+      kind: 'acabado',
+      groupName: 'Tableros',
+      swatchHex: '#A67B5B',
+      offers: [OFFER],
+      priceMin: 188000,
+      priceMax: 212000,
+      suggestedPrice: 188000,
+      priceSource: 'preferred' as const,
+    };
+    const controller = new CatalogController(serviceWith(repo));
+    const auth = new AuthContext('u1', 't1', 's1', 'r1', new Set(permissions));
+    const res = await controller.list(auth, {
+      category: '',
+      search: '',
+      kind: 'acabado',
+      groupId: '',
+      supplierId: '',
+      availability: '',
+    });
+    return res.data[0] as Record<string, any>;
+  }
+
+  it('shows supplier offers and the price range to users who can see prices', async () => {
+    const item = await listWith(['budgets.margins.view']);
+    expect(item).toMatchObject({
+      kind: 'acabado',
+      groupName: 'Tableros',
+      swatchHex: '#A67B5B',
+      supplierCount: 1,
+      priceMin: 188000,
+      priceMax: 212000,
+      suggestedPrice: 188000,
+      priceSource: 'preferred',
+    });
+    expect(item.offers[0]).toMatchObject({
+      unitPrice: 188000,
+      isBestPrice: true,
+    });
+  });
+
+  it('hides supplier prices from users without budgets.margins.view', async () => {
+    const item = await listWith([]);
+    expect(item).not.toHaveProperty('priceMin');
+    expect(item).not.toHaveProperty('priceMax');
+    expect(item).not.toHaveProperty('suggestedPrice');
+    expect(item).not.toHaveProperty('priceSource');
+    expect(item.supplierCount).toBe(1);
+    expect(item.offers[0]).not.toHaveProperty('unitPrice');
+    expect(item.offers[0]).not.toHaveProperty('isBestPrice');
+    expect(item.offers[0].supplierName).toBe('Madecentro');
   });
 });

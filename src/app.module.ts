@@ -29,6 +29,8 @@ import { RateLimitGuard } from './ratelimit/rate-limit.guard.js';
 import { RateLimitModule } from './ratelimit/rate-limit.module.js';
 import { RolesModule } from './roles/roles.module.js';
 import { ScheduleModule } from './schedule/schedule.module.js';
+import { SuppliersModule } from './suppliers/suppliers.module.js';
+import { TaxesModule } from './taxes/taxes.module.js';
 import { SecurityGuard } from './security/security.guard.js';
 import { SecurityModule } from './security/security.module.js';
 import { TenantsModule } from './tenants/tenants.module.js';
@@ -63,6 +65,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PlatformModule,
     BranchesModule,
     CatalogModule,
+    SuppliersModule,
+    TaxesModule,
     LocationsModule,
     CrmClientsModule,
     CrmDealsModule,

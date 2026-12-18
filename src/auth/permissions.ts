@@ -122,6 +122,16 @@ export const PERMISSIONS_CATALOG = [
     description: 'Crear, editar y eliminar ítems del catálogo',
   },
   {
+    key: 'suppliers.view',
+    group: 'suppliers',
+    description: 'Ver el directorio de proveedores y sus ofertas',
+  },
+  {
+    key: 'suppliers.manage',
+    group: 'suppliers',
+    description: 'Crear, editar y eliminar proveedores y sus ofertas',
+  },
+  {
     key: 'budgets.view',
     group: 'budgets',
     description: 'Ver presupuestos detallados de obra',
@@ -239,6 +249,7 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
       'crm.surveys.view',
       'designs.view',
       'catalog.view',
+      'suppliers.view',
       'budgets.view',
       'projects.view',
       'costing.view',

@@ -32,6 +32,7 @@ interface ExpenseRow {
   registered_by: string;
   amount: number;
   receipt_url: string;
+  supplier_id: string | null;
   vendor: string;
   expense_date: string;
   notes: string | null;
@@ -53,7 +54,7 @@ interface ChangeOrderRow {
   created_at: string;
 }
 
-const EXPENSE_COLUMNS = `id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_at`;
+const EXPENSE_COLUMNS = `id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, supplier_id, vendor, expense_date, notes, created_at`;
 const CHANGE_ORDER_COLUMNS = `id, project_id, chapter_id, title, description, cost_amount, sale_amount, status, requested_by, approved_at, client_signature, created_at`;
 
 function toChapter(row: ChapterRow): CostingChapter {
@@ -81,6 +82,7 @@ function toExpense(row: ExpenseRow): Expense {
     registeredBy: row.registered_by,
     amount: row.amount,
     receiptUrl: row.receipt_url,
+    ...(row.supplier_id ? { supplierId: row.supplier_id } : {}),
     vendor: row.vendor,
     date: row.expense_date,
     ...(row.notes !== null ? { notes: row.notes } : {}),
@@ -220,8 +222,9 @@ export class CostingRepository {
   ): Promise<Expense> {
     const { rows } = await this.db.query<ExpenseRow>(
       `
-			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1))
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
       [
@@ -237,6 +240,7 @@ export class CostingRepository {
         input.date,
         input.notes,
         userId || null,
+        input.supplierId || null,
       ],
     );
     return toExpense(rows[0]);
@@ -252,7 +256,8 @@ export class CostingRepository {
       `
 			UPDATE project_expenses
 			SET chapter_id = $4, concept = $5, category = $6, amount = $7,
-			    receipt_url = $8, vendor = $9, expense_date = $10, notes = $11
+			    receipt_url = $8, vendor = $9, expense_date = $10, notes = $11,
+			    supplier_id = (SELECT id FROM suppliers WHERE id = $12::uuid AND tenant_id = $3)
 			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
@@ -268,6 +273,7 @@ export class CostingRepository {
         input.vendor,
         input.date,
         input.notes,
+        input.supplierId || null,
       ],
     );
     return rows[0] ? toExpense(rows[0]) : null;

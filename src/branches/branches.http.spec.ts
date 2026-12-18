@@ -78,9 +78,11 @@ describe('branches and catalog HTTP wiring', () => {
         return { rows: [], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     });
-    txQuery = vi.fn(async () => ({
-      rows: [{ ...BRANCH_ROW, is_default: true }],
-    }));
+    txQuery = vi.fn(async (sql?: string) => {
+      if (String(sql).startsWith('INSERT INTO catalog_items'))
+        return { rows: [{ id: CATALOG_ID }] };
+      return { rows: [{ ...BRANCH_ROW, is_default: true }] };
+    });
     const db = {
       query,
       transaction: vi.fn(
@@ -158,7 +160,7 @@ describe('branches and catalog HTTP wiring', () => {
     const res = await request(app.getHttpServer()).post('/api/v1/catalog/seed');
     expect(res.status).toBe(201);
     expect(res.body).toHaveProperty('data');
-    const inserts = query.mock.calls.filter(([sql]) =>
+    const inserts = txQuery.mock.calls.filter(([sql]) =>
       String(sql).startsWith('INSERT INTO catalog_items'),
     );
     expect(inserts).toHaveLength(10);

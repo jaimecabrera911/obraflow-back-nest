@@ -368,6 +368,7 @@ export class CostingService {
       registeredBy: registeredBy || 'Usuario',
       amount: input.amount,
       receiptUrl,
+      supplierId: input.supplierId?.trim() || null,
       vendor: vendor || 'Proveedor Local',
       date: date || new Date().toISOString().slice(0, 10),
       notes: input.notes,
