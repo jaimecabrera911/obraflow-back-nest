@@ -177,6 +177,16 @@ export const PERMISSIONS_CATALOG = [
     description: 'Gestionar capítulos, gastos, comprobantes y órdenes de cambio',
   },
   {
+    key: 'payments.view',
+    group: 'payments',
+    description: 'Ver cobros, hitos y abonos de clientes',
+  },
+  {
+    key: 'payments.manage',
+    group: 'payments',
+    description: 'Registrar, editar y anular abonos de clientes',
+  },
+  {
     key: 'schedule.view',
     group: 'schedule',
     description: 'Ver cronograma de obra y comentar tareas',

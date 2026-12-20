@@ -68,6 +68,7 @@ const BUDGET_BODY_TYPES = {
   sellerCommissionPercentage: 'number',
   sellerName: 'string',
   chapters: 'any',
+  paymentAgreements: 'any',
   signature: 'any',
 } as const satisfies Record<string, GoJsonType>;
 
@@ -140,6 +141,7 @@ export interface SaveBudgetInput {
   sellerCommissionPercentage: number;
   sellerName: string | null;
   chapters: unknown[];
+  paymentAgreements: unknown[];
   signature: Record<string, unknown> | null;
 }
 
@@ -158,6 +160,7 @@ interface BudgetBodyParsed {
   sellerCommissionPercentage: number;
   sellerName: string | null;
   chapters: unknown[];
+  paymentAgreements: unknown[];
   signature: Record<string, unknown> | null;
 }
 
@@ -178,6 +181,7 @@ function buildBudgetInput(body: BudgetBodyParsed): SaveBudgetInput {
     sellerCommissionPercentage: body.sellerCommissionPercentage,
     sellerName: body.sellerName,
     chapters: body.chapters,
+    paymentAgreements: body.paymentAgreements,
     signature: body.signature,
   };
 }
@@ -237,6 +241,15 @@ function budgetBodySchema(allowId: boolean) {
           (value) =>
             value === undefined || value === null || Array.isArray(value),
           'chapters debe ser un arreglo JSON válido',
+        )
+        .transform((value) => (Array.isArray(value) ? value : [])),
+      paymentAgreements: z
+        .unknown()
+        .optional()
+        .refine(
+          (value) =>
+            value === undefined || value === null || Array.isArray(value),
+          'paymentAgreements debe ser un arreglo JSON válido',
         )
         .transform((value) => (Array.isArray(value) ? value : [])),
       signature: z

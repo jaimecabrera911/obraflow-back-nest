@@ -11,5 +11,6 @@ import { TemplateEngineService } from './template-engine.service.js';
   imports: [DatabaseModule],
   controllers: [DocumentsController],
   providers: [DocumentsService, DocumentsRepository, TemplateEngineService, PdfRendererService],
+  exports: [DocumentsService],
 })
 export class DocumentsModule {}

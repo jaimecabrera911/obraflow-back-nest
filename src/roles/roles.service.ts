@@ -99,6 +99,12 @@ const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
     scope: 'TENANT',
   },
   {
+    group: 'payments',
+    name: 'Cobros',
+    description: 'Cuentas por cobrar, hitos y abonos de clientes',
+    scope: 'TENANT',
+  },
+  {
     group: 'schedule',
     name: 'Cronograma',
     description: 'Tareas, Kanban y Gantt de obra',

@@ -3,6 +3,7 @@ import { dateLong } from './format.js';
 import type { AppConfig } from '../config/config.js';
 import { buildDesignSheetView, findSpace } from './builders/design-sheet.builder.js';
 import { buildProposalView } from './builders/proposal.builder.js';
+import { addAgreementTerm } from './calendar-days.js';
 import { buildStatementView } from './builders/statement.builder.js';
 import type { BudgetRow, CompanyIdentity, DesignRow } from './documents.types.js';
 import { PdfRendererService } from './pdf-renderer.service.js';
@@ -35,6 +36,7 @@ function budget(over: Partial<BudgetRow> = {}): BudgetRow {
       signed_at: '2026-12-10T10:00:00.000Z',
       signature_png_base64: 'data:image/png;base64,iVBORw0KGgo=',
     },
+    payment_agreements: [],
     created_at: '2026-12-01T10:00:00.000Z',
     ...over,
   };
@@ -70,6 +72,53 @@ describe('buildProposalView', () => {
 
   it('sin aprobar no muestra el sello', () => {
     expect(buildProposalView(budget({ status: 'draft' }), company).signature).toBeNull();
+  });
+
+  it('usa los acuerdos de pago del presupuesto y cae a los términos base si no hay', () => {
+    const custom = buildProposalView(
+      budget({
+        payment_agreements: [
+          { id: 'a', description: 'Anticipo', percentage: 50 },
+          { id: 'b', description: 'Entrega', percentage: 50 },
+        ],
+      }),
+      company,
+    );
+    expect(custom.terms).toHaveLength(2);
+    expect(custom.terms[0]).toContain('Anticipo');
+    expect(custom.terms[0]).toContain('50%');
+    expect(custom.terms[1]).toContain('Entrega');
+
+    const fallback = buildProposalView(budget({ payment_agreements: [] }), company);
+    expect(fallback.terms).toHaveLength(3);
+    expect(fallback.terms[0]).toContain('40%');
+  });
+
+  it('calcula plazos de 30 días como meses calendario conservando el día', () => {
+    expect(addAgreementTerm('2026-12-19', 30)).toBe('2027-01-19');
+    expect(addAgreementTerm('2026-12-19', 60)).toBe('2027-02-19');
+    expect(addAgreementTerm('2026-12-19', 90)).toBe('2027-03-19');
+    expect(addAgreementTerm('2026-12-19', 120)).toBe('2027-04-19');
+    expect(addAgreementTerm('2026-12-19', 45)).toBe('2027-02-03');
+    expect(addAgreementTerm('2027-01-31', 30)).toBe('2027-02-28');
+
+    const view = buildProposalView(
+      budget({
+        payment_agreements: [
+          {
+            id: 'a',
+            description: 'Segundo pago',
+            percentage: 100,
+            due_mode: 'calendar_days',
+            calendar_days: 30,
+          },
+        ],
+      }),
+      company,
+    );
+    expect(view.terms[0]).toContain('100%');
+    expect(view.terms[0]).toContain('30 días calendario');
+    expect(view.terms[0]).toContain('2027');
   });
 });
 

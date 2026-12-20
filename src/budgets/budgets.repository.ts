@@ -20,6 +20,7 @@ export interface Budget {
   sellerCommissionPercentage: number;
   sellerName?: string;
   chapters: unknown[];
+  paymentAgreements: unknown[];
   signature?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -46,13 +47,14 @@ interface BudgetRow {
   seller_commission_percentage: number;
   seller_name: string | null;
   chapters: unknown[] | null;
+  payment_agreements: unknown[] | null;
   signature: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
 }
 
 /** Igual que selectCols del Go. `COALESCE` lleva alias `lead_id` para leerlo por nombre. */
-const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, signature, created_at, updated_at`;
+const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, payment_agreements, signature, created_at, updated_at`;
 
 function toBudget(row: BudgetRow): Budget {
   return {
@@ -71,6 +73,7 @@ function toBudget(row: BudgetRow): Budget {
     sellerCommissionPercentage: row.seller_commission_percentage,
     ...(row.seller_name !== null ? { sellerName: row.seller_name } : {}),
     chapters: row.chapters ?? [],
+    paymentAgreements: row.payment_agreements ?? [],
     ...(row.signature !== null ? { signature: row.signature } : {}),
     createdAt: isoUtc(row.created_at),
     updatedAt: isoUtc(row.updated_at),
@@ -185,9 +188,9 @@ export class BudgetsRepository {
 		INSERT INTO budgets (
 			id, tenant_id, deal_id, lead_ref, client_name, title, version, status, tax_scheme,
 			admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage,
-			seller_name, chapters, signature, created_by, created_at, updated_at
+			seller_name, chapters, payment_agreements, signature, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18, $19, $19)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19, $20, $20)
 		RETURNING ${SELECT_COLS}`,
       [
         input.id ?? randomUUID(),
@@ -206,6 +209,7 @@ export class BudgetsRepository {
         input.sellerCommissionPercentage,
         input.sellerName,
         JSON.stringify(input.chapters),
+        JSON.stringify(input.paymentAgreements),
         nullableJson(input.signature),
         userId,
         new Date(),
@@ -236,9 +240,10 @@ export class BudgetsRepository {
 		    seller_commission_percentage = $12,
 		    seller_name = COALESCE($13, seller_name),
 		    chapters = $14::jsonb,
-		    signature = $15::jsonb,
-		    updated_at = $16
-		WHERE id = $17 AND tenant_id = $18 AND status NOT IN ('approved', 'frozen')
+		    payment_agreements = $15::jsonb,
+		    signature = $16::jsonb,
+		    updated_at = $17
+		WHERE id = $18 AND tenant_id = $19 AND status NOT IN ('approved', 'frozen')
 		RETURNING ${SELECT_COLS}`,
       [
         input.dealId,
@@ -255,6 +260,7 @@ export class BudgetsRepository {
         input.sellerCommissionPercentage,
         input.sellerName,
         JSON.stringify(input.chapters),
+        JSON.stringify(input.paymentAgreements),
         nullableJson(input.signature),
         new Date(),
         id,

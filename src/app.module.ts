@@ -23,6 +23,7 @@ import { DocsModule } from './docs/docs.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { MembersModule } from './members/members.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { RateLimitGuard } from './ratelimit/rate-limit.guard.js';
@@ -78,6 +79,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AppStorageModule,
     BudgetsModule,
     ProjectsModule,
+    PaymentsModule,
     DailyLogsModule,
     CostingModule,
     ScheduleModule,

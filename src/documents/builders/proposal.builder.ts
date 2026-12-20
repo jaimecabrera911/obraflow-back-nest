@@ -1,5 +1,11 @@
 import { calcClientTotals, calcLine, round2, type TaxScheme } from '../budget-math.js';
 import { dateLong, dateTime, money, num } from '../format.js';
+import {
+  addAgreementTerm,
+  formatShortDate,
+  getBogotaBaseDate,
+  parseIsoDate,
+} from '../calendar-days.js';
 import type { BudgetRow, CompanyIdentity } from '../documents.types.js';
 
 type Raw = Record<string, unknown>;
@@ -21,6 +27,40 @@ const TERMS = [
   '40% contra avance al terminar mampostería y cielos rasos.',
   '20% final a la entrega a satisfacción y firma de acta de entrega.',
 ];
+
+/** Texto de vencimiento de un acuerdo (al firmar, fecha fija o días calendario). */
+function agreementSchedule(it: Raw, baseIso: string): string {
+  const mode = str(it.due_mode);
+  if (mode === 'signing') return `Al firmar ${formatShortDate(baseIso)}`;
+  if (mode === 'date') {
+    const rawDate = str(it.due_date).trim();
+    return parseIsoDate(rawDate) ? `Vence ${formatShortDate(rawDate)}` : '';
+  }
+  if (mode === 'calendar_days' || mode === 'commercial_days') {
+    const days = numOf(it.calendar_days, it.commercial_days);
+    if (!Number.isFinite(days) || days < 0) return '';
+    const whole = Math.floor(days);
+    const due = addAgreementTerm(baseIso, whole);
+    const label = `${num(whole)} ${whole === 1 ? 'día' : 'días'} calendario`;
+    return due ? `${label} ${formatShortDate(due)}` : label;
+  }
+  return '';
+}
+
+/** Acuerdos de pago guardados: descripción + porcentaje, monto y vencimiento calculado. */
+function agreementTerms(raw: unknown, grandTotal: number, baseIso: string): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const it = asRaw(entry);
+    const description = str(it.description).trim();
+    if (!description) return [];
+    const pct = numOf(it.percentage);
+    const amount = round2((grandTotal * pct) / 100);
+    const schedule = agreementSchedule(it, baseIso);
+    const details = [`${num(pct)}%`, money(amount), schedule].filter((part) => part.length > 0);
+    return [`${description} (${details.join(' · ')})`];
+  });
+}
 
 /**
  * Arma el modelo de la propuesta comercial. Solo emite precios de venta: los costos internos y
@@ -74,6 +114,8 @@ export function buildProposalView(budget: BudgetRow, company: CompanyIdentity) {
 
   const sig = budget.signature ? asRaw(budget.signature) : null;
   const sigImage = sig ? str(sig.signature_png_base64) : '';
+  const baseIso = getBogotaBaseDate(sig ? str(sig.signed_at) || null : null);
+  const agreements = agreementTerms(budget.payment_agreements, totals.grandTotal, baseIso);
 
   return {
     company,
@@ -89,7 +131,7 @@ export function buildProposalView(budget: BudgetRow, company: CompanyIdentity) {
       { label: vatLabel, value: scheme === 'exempt' ? 'Exento' : money(totals.taxAmount) },
     ],
     grandTotal: money(totals.grandTotal),
-    terms: TERMS,
+    terms: agreements.length > 0 ? agreements : TERMS,
     signature:
       sig && budget.status === 'approved'
         ? {

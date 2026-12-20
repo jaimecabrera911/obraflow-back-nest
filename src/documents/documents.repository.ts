@@ -28,7 +28,7 @@ export class DocumentsRepository {
   async budget(tenantId: string, id: string): Promise<BudgetRow | null> {
     const { rows } = await this.db.query<BudgetRow>(
       `SELECT id, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage,
-              utility_percentage, vat_percentage, seller_name, chapters, signature, created_at
+              utility_percentage, vat_percentage, seller_name, chapters, payment_agreements, signature, created_at
        FROM budgets WHERE id = $1 AND tenant_id = $2`,
       [id, tenantId],
     );

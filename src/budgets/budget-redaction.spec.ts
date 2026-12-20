@@ -6,6 +6,7 @@ const budget = (taxScheme: string): Budget => ({
   id: 'b', clientName: 'Ana', title: 'T', version: 1, status: 'draft', taxScheme,
   adminPercentage: 10, contingencyPercentage: 5, utilityPercentage: 5, vatPercentage: 19,
   sellerCommissionPercentage: 3, chapters: [{ id: 'c1', name: 'Obra', items: [{ id: 'i1', quantity: 2, unitCostInternal: 1000, marginPercentage: 50 }] }],
+  paymentAgreements: [],
   createdAt: '', updatedAt: '',
 });
 

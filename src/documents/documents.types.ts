@@ -45,6 +45,7 @@ export interface BudgetRow {
   vat_percentage: number;
   seller_name: string | null;
   chapters: unknown[] | null;
+  payment_agreements: unknown[] | null;
   signature: Record<string, unknown> | null;
   created_at: string;
 }
