@@ -31,13 +31,41 @@ export const CreateDirectProjectBody = goBody({
   name: goString,
   address: goString,
   clientName: goString,
+  dealId: optString,
   budgetId: optString,
   code: optString,
   status: optString,
   currency: optString,
   initialBudget: optInt,
+  clientPhone: goString,
+  department: goString,
+  city: goString,
+  projectType: goString,
+  assignedUserId: optString,
+  estimatedEndDate: optString,
+  notes: goString,
+  initialSpaces: z.array(z.string()).nullish(),
 });
 export type CreateDirectProjectBody = z.output<typeof CreateDirectProjectBody>;
+
+export const UpdateProjectBody = z
+  .object({
+    clientId: z.string().uuid().nullable().optional(),
+    name: z.string().trim().min(2).max(150).optional(),
+    address: z.string().trim().max(300).optional(),
+    clientName: z.string().trim().max(150).optional(),
+    clientPhone: z.string().trim().max(40).optional(),
+    department: z.string().trim().max(100).optional(),
+    city: z.string().trim().max(100).optional(),
+    projectType: z.string().trim().max(100).optional(),
+    assignedUserId: z.string().uuid().nullable().optional(),
+    status: z.enum(['active', 'paused', 'completed', 'planning']).optional(),
+    initialBudget: z.number().int().min(0).optional(),
+    estimatedEndDate: z.string().nullable().optional(),
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type UpdateProjectBody = z.output<typeof UpdateProjectBody>;
 
 /** Body de `POST /crm/deals/:id/convert-to-project`. Las fechas son httpx.Optional[string] (ausente, null o texto). */
 export const ConvertDealBody = goBody({

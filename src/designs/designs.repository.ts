@@ -11,6 +11,7 @@ export interface DesignProject {
   id: string;
   leadId: string;
   dealId?: string;
+  projectId?: string;
   projectName: string;
   clientName: string;
   clientPhone: string;
@@ -37,6 +38,7 @@ export interface DesignPhotoFile {
 
 export interface DesignListQuery {
   dealId: string;
+  projectId?: string;
   search: string;
 }
 
@@ -44,6 +46,7 @@ interface DesignRow {
   id: string;
   lead_id: string;
   deal_id: string | null;
+  project_id: string | null;
   project_name: string;
   client_name: string;
   client_phone: string;
@@ -63,13 +66,14 @@ interface PhotoRow {
 }
 
 /** Igual que selectCols del Go. `COALESCE` lleva alias `lead_id` para leerlo por nombre. */
-const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref, '') AS lead_id, deal_id::text, project_name, client_name, client_phone, client_address, active_version_id, versions, created_at, updated_at`;
+const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref, '') AS lead_id, deal_id::text, project_id::text, project_name, client_name, client_phone, client_address, active_version_id, versions, created_at, updated_at`;
 
 function toDesign(row: DesignRow): DesignProject {
   return {
     id: row.id,
     leadId: row.lead_id,
     ...(row.deal_id !== null ? { dealId: row.deal_id } : {}),
+    ...(row.project_id !== null ? { projectId: row.project_id } : {}),
     projectName: row.project_name,
     clientName: row.client_name,
     clientPhone: row.client_phone,
@@ -118,6 +122,17 @@ export class DesignsRepository {
     return rows[0]?.exists === true;
   }
 
+  async projectExistsForTenant(
+    projectId: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    const { rows } = await this.db.query<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND tenant_id = $2)',
+      [projectId, tenantId],
+    );
+    return rows[0]?.exists === true;
+  }
+
   async list(
     tenantId: string,
     query: DesignListQuery,
@@ -127,6 +142,10 @@ export class DesignsRepository {
     if (query.dealId) {
       args.push(query.dealId);
       where.push(`deal_id = $${args.length}`);
+    }
+    if (query.projectId) {
+      args.push(query.projectId);
+      where.push(`project_id = $${args.length}`);
     }
     if (query.search) {
       args.push(`%${escapeLike(query.search)}%`);
@@ -157,13 +176,14 @@ export class DesignsRepository {
   ): Promise<DesignProject> {
     const { rows } = await this.db.query<DesignRow>(
       `
-		INSERT INTO design_projects (id, tenant_id, deal_id, lead_ref, project_name, client_name, client_phone, client_address, active_version_id, versions, created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12)
+		INSERT INTO design_projects (id, tenant_id, deal_id, project_id, lead_ref, project_name, client_name, client_phone, client_address, active_version_id, versions, created_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $13)
 		RETURNING ${SELECT_COLS}`,
       [
         input.id ?? randomUUID(),
         tenantId,
         input.dealId,
+        input.projectId,
         input.leadRef || null,
         input.projectName,
         input.clientName,
@@ -187,18 +207,20 @@ export class DesignsRepository {
       `
 		UPDATE design_projects
 		SET deal_id = COALESCE($1, deal_id),
-		    lead_ref = COALESCE($2, lead_ref),
-		    project_name = $3,
-		    client_name = $4,
-		    client_phone = $5,
-		    client_address = $6,
-		    active_version_id = $7,
-		    versions = $8::jsonb,
-		    updated_at = $9
-		WHERE id = $10 AND tenant_id = $11
+		    project_id = COALESCE($2, project_id),
+		    lead_ref = COALESCE($3, lead_ref),
+		    project_name = $4,
+		    client_name = $5,
+		    client_phone = $6,
+		    client_address = $7,
+		    active_version_id = $8,
+		    versions = $9::jsonb,
+		    updated_at = $10
+		WHERE id = $11 AND tenant_id = $12
 		RETURNING ${SELECT_COLS}`,
       [
         input.dealId,
+        input.projectId,
         input.leadRef || null,
         input.projectName,
         input.clientName,

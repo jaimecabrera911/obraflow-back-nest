@@ -7,13 +7,14 @@ import type {
   ApprovedQuoteItem,
   BudgetItemResponse,
   CreateDirectProjectInput,
+  UpdateProjectInput,
   DealRecord,
   ProjectResponse,
   ProjectRow,
 } from './projects.types.js';
 
 /** Columnas de `projects` en el mismo orden que el Go (SELECT y RETURNING). */
-const PROJECT_COLUMNS = `id, COALESCE(branch_id::text, ''), COALESCE(client_id::text, ''), deal_id, budget_id, code, name, address, client_name, status, currency, initial_budget, start_date, estimated_end_date, created_at`;
+const PROJECT_COLUMNS = `id, COALESCE(branch_id::text, ''), COALESCE(client_id::text, ''), deal_id, budget_id, code, name, address, client_name, COALESCE(client_phone, '') AS client_phone, COALESCE(department, '') AS department, COALESCE(city, '') AS city, COALESCE(project_type, '') AS project_type, assigned_user_id, COALESCE(notes, '') AS notes, COALESCE(initial_spaces, '[]'::jsonb) AS initial_spaces, status, currency, initial_budget, start_date, estimated_end_date, created_at`;
 
 interface BudgetItemRow {
   id: string;
@@ -106,6 +107,13 @@ function toProjectResponse(
     name: row.name,
     address: row.address,
     clientName: row.client_name,
+    clientPhone: row.client_phone ?? '',
+    department: row.department ?? '',
+    city: row.city ?? '',
+    projectType: row.project_type ?? '',
+    assignedUserId: row.assigned_user_id ?? null,
+    notes: row.notes ?? '',
+    initialSpaces: Array.isArray(row.initial_spaces) ? row.initial_spaces : [],
     status: row.status,
     currency: row.currency,
     initialBudget: row.initial_budget,
@@ -297,25 +305,79 @@ export class ProjectsRepository {
         }
       }
 
+      let branchId: string | null = null;
+      let clientId: string | null = null;
+      if (input.dealId) {
+        const dealRow = (
+          await tx.query<{
+            id: string;
+            branch_id: string | null;
+            client_id: string | null;
+            project_id: string | null;
+          }>(
+            `
+              SELECT id, branch_id, client_id, project_id
+              FROM crm_deals
+              WHERE id = $1 AND tenant_id = $2
+              FOR UPDATE
+            `,
+            [input.dealId, tenantId],
+          )
+        ).rows[0];
+        if (!dealRow) {
+          throw new ApiError(404, 'NOT_FOUND', 'El trato asociado no existe');
+        }
+        const existingForDeal = (
+          await tx.query<{ id: string }>(
+            `SELECT id FROM projects WHERE tenant_id = $1 AND deal_id = $2 LIMIT 1`,
+            [tenantId, input.dealId],
+          )
+        ).rows[0];
+        if (dealRow.project_id || existingForDeal) {
+          throw new ApiError(
+            409,
+            'DEAL_ALREADY_HAS_PROJECT',
+            'El prospecto ya tiene un proyecto principal asociado',
+          );
+        }
+        branchId = dealRow.branch_id;
+        clientId = dealRow.client_id;
+      }
+
       let row: ProjectRow;
       try {
         row = (
           await tx.query<ProjectRow>(
             `
-			INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO projects (
+        tenant_id, branch_id, client_id, deal_id, budget_id, code, name, address,
+        client_name, client_phone, department, city, project_type, assigned_user_id,
+        notes, initial_spaces, status, currency, initial_budget, estimated_end_date
+      )
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, $18, $19, $20)
 			RETURNING ${PROJECT_COLUMNS}
 		`,
             [
               tenantId,
+              branchId,
+              clientId,
+              input.dealId,
               input.budgetId,
               code,
               input.name,
               input.address,
               clientName,
+              input.clientPhone,
+              input.department,
+              input.city,
+              input.projectType,
+              input.assignedUserId,
+              input.notes,
+              JSON.stringify(input.initialSpaces),
               status,
               currency,
               initialBudget,
+              input.estimatedEndDate,
             ],
           )
         ).rows[0] as ProjectRow;
@@ -337,6 +399,13 @@ export class ProjectsRepository {
          }
          throw err;
        }
+
+      if (input.dealId) {
+        await tx.query(
+          `UPDATE crm_deals SET project_id = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3`,
+          [row.id, input.dealId, tenantId],
+        );
+      }
  
        for (const [idx, chapter] of seeded.entries()) {
         const orderIdx = chapter.orderIndex || chapter.orderSnake || idx + 1;
@@ -350,6 +419,111 @@ export class ProjectsRepository {
       }
 
       return toProjectResponse(row, 0);
+    });
+  }
+
+  async updateProject(
+    tenantId: string,
+    id: string,
+    input: UpdateProjectInput,
+  ): Promise<ProjectResponse | null> {
+    const sets: string[] = [];
+    const args: unknown[] = [];
+
+    const push = (column: string, value: unknown) => {
+      args.push(value);
+      sets.push(`${column} = $${args.length}`);
+    };
+
+    if (input.clientId !== undefined) push('client_id', input.clientId);
+    if (input.name !== undefined) push('name', input.name);
+    if (input.address !== undefined) push('address', input.address);
+    if (input.clientName !== undefined) push('client_name', input.clientName);
+    if (input.clientPhone !== undefined) push('client_phone', input.clientPhone);
+    if (input.department !== undefined) push('department', input.department);
+    if (input.city !== undefined) push('city', input.city);
+    if (input.projectType !== undefined) push('project_type', input.projectType);
+    if (input.assignedUserId !== undefined) push('assigned_user_id', input.assignedUserId);
+    if (input.status !== undefined) push('status', input.status);
+    if (input.initialBudget !== undefined) push('initial_budget', input.initialBudget);
+    if (input.estimatedEndDate !== undefined) push('estimated_end_date', input.estimatedEndDate);
+    if (input.notes !== undefined) push('notes', input.notes);
+
+    if (sets.length === 0) {
+      const existing = await this.findProjectById(id, tenantId);
+      return existing ? existing.project : null;
+    }
+
+    args.push(id, tenantId);
+    const { rows } = await this.db.query<ProjectRow>(
+      `
+        UPDATE projects
+        SET ${sets.join(', ')}
+        WHERE id = $${args.length - 1} AND tenant_id = $${args.length}
+        RETURNING ${PROJECT_COLUMNS}
+      `,
+      args,
+    );
+    return rows[0] ? toProjectResponse(rows[0], 0) : null;
+  }
+
+  async deleteProject(tenantId: string, id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const exists = (
+        await tx.query<{ id: string }>(
+          `SELECT id FROM projects WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [id, tenantId],
+        )
+      ).rows[0];
+      if (!exists) {
+        throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
+      }
+
+      const expensesCount = Number(
+        (
+          await tx.query<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM project_expenses WHERE project_id = $1 AND tenant_id = $2`,
+            [id, tenantId],
+          )
+        ).rows[0]?.count ?? '0',
+      );
+      const changeOrdersCount = Number(
+        (
+          await tx.query<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM project_change_orders WHERE project_id = $1 AND tenant_id = $2`,
+            [id, tenantId],
+          )
+        ).rows[0]?.count ?? '0',
+      );
+      const paymentsCount = Number(
+        (
+          await tx.query<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM project_payments WHERE project_id = $1 AND tenant_id = $2`,
+            [id, tenantId],
+          )
+        ).rows[0]?.count ?? '0',
+      );
+
+      if (expensesCount > 0 || changeOrdersCount > 0 || paymentsCount > 0) {
+        throw new ApiError(
+          409,
+          'PROJECT_HAS_FINANCIAL_RECORDS',
+          'No se puede eliminar un proyecto con gastos, órdenes de cambio o pagos registrados. Puedes pausarlo en su lugar.',
+        );
+      }
+
+      await tx.query(
+        `UPDATE crm_deals SET project_id = NULL, updated_at = NOW() WHERE project_id = $1 AND tenant_id = $2`,
+        [id, tenantId],
+      );
+      await tx.query(
+        `UPDATE design_projects SET project_id = NULL, updated_at = NOW() WHERE project_id = $1 AND tenant_id = $2`,
+        [id, tenantId],
+      );
+      await tx.query(`DELETE FROM projects WHERE id = $1 AND tenant_id = $2`, [
+        id,
+        tenantId,
+      ]);
     });
   }
 

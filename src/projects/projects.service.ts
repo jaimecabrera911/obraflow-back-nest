@@ -3,6 +3,7 @@ import { ApiError, validationError } from '../common/http/api-error.js';
 import type { ValidationIssue } from '../common/http/api-error.js';
 import {
   CreateDirectProjectBody,
+  UpdateProjectBody,
   ConvertDealBody,
   parseRfc3339,
   runeCount,
@@ -12,6 +13,7 @@ import type {
   ConvertDealInput,
   ConvertedProjectResponse,
   CreateDirectProjectInput,
+  UpdateProjectInput,
   ProjectBudgetResponse,
   ProjectResponse,
 } from './projects.types.js';
@@ -60,15 +62,47 @@ export class ProjectsService {
     }
 
     const budgetId = body.budgetId?.trim() ? body.budgetId.trim() : null;
+    const dealId = body.dealId?.trim() ? body.dealId.trim() : null;
+    const assignedUserId = body.assignedUserId?.trim()
+      ? body.assignedUserId.trim()
+      : null;
+
+    let estimatedEndDate: Date | null = null;
+    const rawEndDate = body.estimatedEndDate?.trim() ?? '';
+    if (rawEndDate !== '') {
+      estimatedEndDate = parseRfc3339(rawEndDate);
+      if (!estimatedEndDate) {
+        throw validationError('Datos inválidos', [
+          {
+            path: 'estimatedEndDate',
+            message: 'La fecha estimada debe ser ISO 8601 válida',
+          },
+        ]);
+      }
+    }
+
+    const initialSpaces = Array.isArray(body.initialSpaces)
+      ? body.initialSpaces.map((s) => s.trim()).filter(Boolean)
+      : [];
+
     const input: CreateDirectProjectInput = {
       name,
       address,
       clientName,
+      dealId,
       budgetId,
       code: body.code ?? null,
       status: body.status ?? null,
       currency: body.currency ?? null,
       initialBudget: body.initialBudget ?? null,
+      clientPhone: body.clientPhone.trim(),
+      department: body.department.trim(),
+      city: body.city.trim(),
+      projectType: body.projectType.trim(),
+      assignedUserId,
+      estimatedEndDate,
+      notes: body.notes.trim(),
+      initialSpaces,
     };
     return this.repo.createDirectProject(tenantId, input);
   }
@@ -77,6 +111,53 @@ export class ProjectsService {
     const found = await this.repo.findProjectById(id, tenantId);
     if (!found) throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
     return found.project;
+  }
+
+  async updateProject(
+    tenantId: string,
+    id: string,
+    body: UpdateProjectBody,
+  ): Promise<ProjectResponse> {
+    const input: UpdateProjectInput = {
+      ...(body.clientId !== undefined ? { clientId: body.clientId } : {}),
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.address !== undefined ? { address: body.address } : {}),
+      ...(body.clientName !== undefined ? { clientName: body.clientName } : {}),
+      ...(body.clientPhone !== undefined ? { clientPhone: body.clientPhone } : {}),
+      ...(body.department !== undefined ? { department: body.department } : {}),
+      ...(body.city !== undefined ? { city: body.city } : {}),
+      ...(body.projectType !== undefined ? { projectType: body.projectType } : {}),
+      ...(body.assignedUserId !== undefined ? { assignedUserId: body.assignedUserId } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(body.initialBudget !== undefined ? { initialBudget: body.initialBudget } : {}),
+      ...(body.notes !== undefined ? { notes: body.notes } : {}),
+    };
+
+    if (body.estimatedEndDate !== undefined) {
+      const raw = body.estimatedEndDate?.trim() ?? '';
+      if (raw === '') {
+        input.estimatedEndDate = null;
+      } else {
+        const parsed = parseRfc3339(raw);
+        if (!parsed) {
+          throw validationError('Datos inválidos', [
+            {
+              path: 'estimatedEndDate',
+              message: 'La fecha estimada debe ser ISO 8601 válida',
+            },
+          ]);
+        }
+        input.estimatedEndDate = parsed;
+      }
+    }
+
+    const updated = await this.repo.updateProject(tenantId, id, input);
+    if (!updated) throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
+    return updated;
+  }
+
+  async deleteProject(tenantId: string, id: string): Promise<void> {
+    await this.repo.deleteProject(tenantId, id);
   }
 
   async getProjectBudget(

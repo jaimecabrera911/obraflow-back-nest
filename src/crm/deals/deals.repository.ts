@@ -18,6 +18,7 @@ import type { ListDealsQuery } from './deals.schemas.js';
 /** Fila de dealSelectSQL. Alias explícitos: en Go el Scan es posicional; aquí pg usaría el último de los nombres duplicados. */
 type DealRow = {
   id: string;
+  code: string | null;
   client_id: string;
   client_ref_id: string;
   client_name: string;
@@ -43,7 +44,7 @@ type DealRow = {
 
 /** Equivale a dealSelectSQL de Go (mismas tablas, joins y subconsultas). */
 const DEAL_SELECT_SQL = `
-		SELECT d.id, d.client_id, c.id AS client_ref_id, c.name AS client_name, d.branch_id, b.id AS branch_ref_id, b.name AS branch_name, b.code AS branch_code,
+		SELECT d.id, d.code, d.client_id, c.id AS client_ref_id, c.name AS client_name, d.branch_id, b.id AS branch_ref_id, b.name AS branch_name, b.code AS branch_code,
 		       d.title, d.project_id, d.stage, d.currency, d.estimated_value,
 		       d.expected_close_date, d.assigned_user_id, d.lost_reason, d.notes,
 		       to_char(s.visit_date, 'YYYY-MM-DD') AS visit_date,
@@ -66,6 +67,7 @@ const SORT_COLUMNS: Record<string, string> = {
 function toDealResponse(row: DealRow): DealResponse {
   return {
     id: row.id,
+    ...(row.code ? { code: row.code } : {}),
     clientId: row.client_id,
     client: { id: row.client_ref_id, name: row.client_name },
     branchId: row.branch_id,
@@ -218,27 +220,45 @@ export class DealsRepository {
     input: CreateDealInput,
     resolved: NewDealResolved,
   ): Promise<string> {
-    const { rows } = await this.db.query<{ id: string }>(
-      `
-			INSERT INTO crm_deals (tenant_id, client_id, branch_id, assigned_user_id, title, stage, currency, estimated_value, expected_close_date, lost_reason, notes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    return this.db.transaction(async (tx) => {
+      const seqRow = (
+        await tx.query<{ seq: number }>(
+          `
+            INSERT INTO tenant_deal_sequences (tenant_id, next_number)
+            VALUES ($1, 2)
+            ON CONFLICT (tenant_id) DO UPDATE
+            SET next_number = tenant_deal_sequences.next_number + 1,
+                updated_at = NOW()
+            RETURNING next_number - 1 AS seq
+          `,
+          [tenantId],
+        )
+      ).rows[0];
+      const code = `LEAD${String(seqRow.seq).padStart(6, '0')}`;
+
+      const { rows } = await tx.query<{ id: string }>(
+        `
+			INSERT INTO crm_deals (tenant_id, code, client_id, branch_id, assigned_user_id, title, stage, currency, estimated_value, expected_close_date, lost_reason, notes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			RETURNING id
 		`,
-      [
-        tenantId,
-        input.clientId,
-        resolved.branchId,
-        input.assignedUserId ?? null,
-        input.title,
-        resolved.stage,
-        resolved.currency,
-        resolved.estimatedValue,
-        input.expectedCloseDate ?? null,
-        resolved.lostReason,
-        input.notes ?? null,
-      ],
-    );
-    return rows[0].id;
+        [
+          tenantId,
+          code,
+          input.clientId,
+          resolved.branchId,
+          input.assignedUserId ?? null,
+          input.title,
+          resolved.stage,
+          resolved.currency,
+          resolved.estimatedValue,
+          input.expectedCloseDate ?? null,
+          resolved.lostReason,
+          input.notes ?? null,
+        ],
+      );
+      return rows[0].id;
+    });
   }
 
   /** UPDATE dinámico: solo las columnas presentes en `input` (como UpdateDeal de Go). */

@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { ProjectScopeGuard } from './project-scope.guard.js';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
@@ -7,6 +18,7 @@ import type { AuthContext } from '../security/auth-context.js';
 import { ProjectsService } from './projects.service.js';
 import {
   CreateDirectProjectBody,
+  UpdateProjectBody,
   UuidParamPipe,
 } from './projects.validation.js';
 
@@ -36,6 +48,13 @@ export class ProjectsController {
   ) {
     const project = await this.projects.createDirectProject(auth.tenantId, body);
     await this.projects.addMember(auth.tenantId, project.id, auth.userId);
+    if (project.assignedUserId && project.assignedUserId !== auth.userId) {
+      await this.projects.addMember(
+        auth.tenantId,
+        project.id,
+        project.assignedUserId,
+      );
+    }
     return project;
   }
 
@@ -46,6 +65,30 @@ export class ProjectsController {
     @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
   ) {
     return this.projects.getProject(auth.tenantId, id);
+  }
+
+  @RequirePermissions('projects.manage')
+  @Patch(':id')
+  async update(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
+    @Body(new ZodValidationPipe(UpdateProjectBody)) body: UpdateProjectBody,
+  ) {
+    const project = await this.projects.updateProject(auth.tenantId, id, body);
+    if (body.assignedUserId) {
+      await this.projects.addMember(auth.tenantId, project.id, body.assignedUserId);
+    }
+    return project;
+  }
+
+  @RequirePermissions('projects.manage')
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
+  ): Promise<void> {
+    await this.projects.deleteProject(auth.tenantId, id);
   }
 
   @RequirePermissions('projects.view')

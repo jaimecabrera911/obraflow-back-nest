@@ -6,6 +6,8 @@ import type { SaveBudgetInput } from './budgets.dto.js';
 
 export interface Budget {
   id: string;
+  code?: string;
+  proposalCode?: string;
   leadId?: string;
   dealId?: string;
   clientName: string;
@@ -33,6 +35,8 @@ export interface BudgetListQuery {
 
 interface BudgetRow {
   id: string;
+  code: string | null;
+  proposal_code: string | null;
   lead_id: string | null;
   deal_id: string | null;
   client_name: string;
@@ -54,11 +58,15 @@ interface BudgetRow {
 }
 
 /** Igual que selectCols del Go. `COALESCE` lleva alias `lead_id` para leerlo por nombre. */
-const SELECT_COLS = `id, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, payment_agreements, signature, created_at, updated_at`;
+const SELECT_COLS = `id, code, proposal_code, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, payment_agreements, signature, created_at, updated_at`;
+
+const PROPOSAL_STATUSES = new Set(['sent', 'approved', 'frozen']);
 
 function toBudget(row: BudgetRow): Budget {
   return {
     id: row.id,
+    ...(row.code ? { code: row.code } : {}),
+    ...(row.proposal_code ? { proposalCode: row.proposal_code } : {}),
     ...(row.lead_id !== null ? { leadId: row.lead_id } : {}),
     ...(row.deal_id !== null ? { dealId: row.deal_id } : {}),
     clientName: row.client_name,
@@ -178,44 +186,82 @@ export class BudgetsRepository {
     return rows[0] ? toBudget(rows[0]) : null;
   }
 
+  private async nextSequenceCode(
+    tx: { query: DatabaseService['query'] },
+    table: 'tenant_budget_sequences' | 'tenant_proposal_sequences',
+    prefix: 'PRE' | 'PRO',
+    tenantId: string,
+  ): Promise<string> {
+    const { rows } = await tx.query<{ seq: number }>(
+      `
+        INSERT INTO ${table} (tenant_id, next_number)
+        VALUES ($1, 2)
+        ON CONFLICT (tenant_id) DO UPDATE
+        SET next_number = ${table}.next_number + 1,
+            updated_at = NOW()
+        RETURNING next_number - 1 AS seq
+      `,
+      [tenantId],
+    );
+    return `${prefix}${String(rows[0].seq).padStart(6, '0')}`;
+  }
+
   async create(
     tenantId: string,
     userId: string,
     input: SaveBudgetInput,
   ): Promise<Budget> {
-    const { rows } = await this.db.query<BudgetRow>(
-      `
+    return this.db.transaction(async (tx) => {
+      const code = await this.nextSequenceCode(
+        tx,
+        'tenant_budget_sequences',
+        'PRE',
+        tenantId,
+      );
+      const proposalCode = PROPOSAL_STATUSES.has(input.status)
+        ? await this.nextSequenceCode(
+            tx,
+            'tenant_proposal_sequences',
+            'PRO',
+            tenantId,
+          )
+        : null;
+      const { rows } = await tx.query<BudgetRow>(
+        `
 		INSERT INTO budgets (
-			id, tenant_id, deal_id, lead_ref, client_name, title, version, status, tax_scheme,
+			id, code, proposal_code, tenant_id, deal_id, lead_ref, client_name, title, version, status, tax_scheme,
 			admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage,
 			seller_name, chapters, payment_agreements, signature, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19, $20, $20)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19::jsonb, $20::jsonb, $21, $22, $22)
 		RETURNING ${SELECT_COLS}`,
-      [
-        input.id ?? randomUUID(),
-        tenantId,
-        input.dealId,
-        input.leadRef || null,
-        input.clientName,
-        input.title,
-        input.version,
-        input.status,
-        input.taxScheme,
-        input.adminPercentage,
-        input.contingencyPercentage,
-        input.utilityPercentage,
-        input.vatPercentage,
-        input.sellerCommissionPercentage,
-        input.sellerName,
-        JSON.stringify(input.chapters),
-        JSON.stringify(input.paymentAgreements),
-        nullableJson(input.signature),
-        userId,
-        new Date(),
-      ],
-    );
-    return toBudget(rows[0]);
+        [
+          input.id ?? randomUUID(),
+          code,
+          proposalCode,
+          tenantId,
+          input.dealId,
+          input.leadRef || null,
+          input.clientName,
+          input.title,
+          input.version,
+          input.status,
+          input.taxScheme,
+          input.adminPercentage,
+          input.contingencyPercentage,
+          input.utilityPercentage,
+          input.vatPercentage,
+          input.sellerCommissionPercentage,
+          input.sellerName,
+          JSON.stringify(input.chapters),
+          JSON.stringify(input.paymentAgreements),
+          nullableJson(input.signature),
+          userId,
+          new Date(),
+        ],
+      );
+      return toBudget(rows[0]);
+    });
   }
 
   async update(
@@ -223,8 +269,27 @@ export class BudgetsRepository {
     tenantId: string,
     input: SaveBudgetInput,
   ): Promise<Budget | null> {
-    const { rows } = await this.db.query<BudgetRow>(
-      `
+    return this.db.transaction(async (tx) => {
+      let generatedProposalCode: string | null = null;
+      if (PROPOSAL_STATUSES.has(input.status)) {
+        const existing = (
+          await tx.query<{ proposal_code: string | null }>(
+            `SELECT proposal_code FROM budgets WHERE id = $1 AND tenant_id = $2 AND status NOT IN ('approved', 'frozen') FOR UPDATE`,
+            [id, tenantId],
+          )
+        ).rows[0];
+        if (existing && !existing.proposal_code) {
+          generatedProposalCode = await this.nextSequenceCode(
+            tx,
+            'tenant_proposal_sequences',
+            'PRO',
+            tenantId,
+          );
+        }
+      }
+
+      const { rows } = await tx.query<BudgetRow>(
+        `
 		UPDATE budgets
 		SET deal_id = COALESCE($1, deal_id),
 		    lead_ref = COALESCE($2, lead_ref),
@@ -242,32 +307,35 @@ export class BudgetsRepository {
 		    chapters = $14::jsonb,
 		    payment_agreements = $15::jsonb,
 		    signature = $16::jsonb,
-		    updated_at = $17
-		WHERE id = $18 AND tenant_id = $19 AND status NOT IN ('approved', 'frozen')
+		    proposal_code = COALESCE(proposal_code, $17),
+		    updated_at = $18
+		WHERE id = $19 AND tenant_id = $20 AND status NOT IN ('approved', 'frozen')
 		RETURNING ${SELECT_COLS}`,
-      [
-        input.dealId,
-        input.leadRef || null,
-        input.clientName,
-        input.title,
-        input.version,
-        input.status,
-        input.taxScheme,
-        input.adminPercentage,
-        input.contingencyPercentage,
-        input.utilityPercentage,
-        input.vatPercentage,
-        input.sellerCommissionPercentage,
-        input.sellerName,
-        JSON.stringify(input.chapters),
-        JSON.stringify(input.paymentAgreements),
-        nullableJson(input.signature),
-        new Date(),
-        id,
-        tenantId,
-      ],
-    );
-    return rows[0] ? toBudget(rows[0]) : null;
+        [
+          input.dealId,
+          input.leadRef || null,
+          input.clientName,
+          input.title,
+          input.version,
+          input.status,
+          input.taxScheme,
+          input.adminPercentage,
+          input.contingencyPercentage,
+          input.utilityPercentage,
+          input.vatPercentage,
+          input.sellerCommissionPercentage,
+          input.sellerName,
+          JSON.stringify(input.chapters),
+          JSON.stringify(input.paymentAgreements),
+          nullableJson(input.signature),
+          generatedProposalCode,
+          new Date(),
+          id,
+          tenantId,
+        ],
+      );
+      return rows[0] ? toBudget(rows[0]) : null;
+    });
   }
 
   async delete(id: string, tenantId: string): Promise<boolean> {

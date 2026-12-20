@@ -9,6 +9,13 @@ export interface ProjectResponse {
   name: string;
   address: string;
   clientName: string;
+  clientPhone: string;
+  department: string;
+  city: string;
+  projectType: string;
+  assignedUserId: string | null;
+  notes: string;
+  initialSpaces: string[];
   status: string;
   currency: string;
   initialBudget: number;
@@ -53,6 +60,13 @@ export interface ProjectRow {
   name: string;
   address: string;
   client_name: string;
+  client_phone?: string | null;
+  department?: string | null;
+  city?: string | null;
+  project_type?: string | null;
+  assigned_user_id?: string | null;
+  notes?: string | null;
+  initial_spaces?: string[] | null;
   status: string;
   currency: string;
   initial_budget: number;
@@ -66,11 +80,36 @@ export interface CreateDirectProjectInput {
   name: string;
   address: string;
   clientName: string;
+  dealId: string | null;
   budgetId: string | null;
   code: string | null;
   status: string | null;
   currency: string | null;
   initialBudget: number | null;
+  clientPhone: string;
+  department: string;
+  city: string;
+  projectType: string;
+  assignedUserId: string | null;
+  estimatedEndDate: Date | null;
+  notes: string;
+  initialSpaces: string[];
+}
+
+export interface UpdateProjectInput {
+  clientId?: string | null;
+  name?: string;
+  address?: string;
+  clientName?: string;
+  clientPhone?: string;
+  department?: string;
+  city?: string;
+  projectType?: string;
+  assignedUserId?: string | null;
+  status?: string;
+  initialBudget?: number;
+  estimatedEndDate?: Date | null;
+  notes?: string;
 }
 
 /** Entrada de la conversión ya validada (como ConvertDealInput de Go). */

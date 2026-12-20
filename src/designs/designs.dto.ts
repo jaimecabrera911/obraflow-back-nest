@@ -56,6 +56,7 @@ export class UuidParamPipe implements PipeTransform<unknown, string> {
 const DESIGN_BODY_TYPES = {
   id: 'string',
   leadId: 'string',
+  projectId: 'string',
   projectName: 'string',
   clientName: 'string',
   clientPhone: 'string',
@@ -107,6 +108,7 @@ function optionalUuidField(message: string) {
 export interface SaveDesignInput {
   id: string | null;
   dealId: string | null;
+  projectId: string | null;
   leadRef: string;
   projectName: string;
   clientName: string;
@@ -119,6 +121,7 @@ export interface SaveDesignInput {
 interface DesignBodyParsed {
   id?: string | null;
   leadId: string;
+  projectId?: string | null;
   projectName: string;
   clientName: string;
   clientPhone: string;
@@ -151,6 +154,7 @@ function buildDesignInput(body: DesignBodyParsed): SaveDesignInput {
   return {
     id: body.id ?? null,
     dealId: body.leadId ? uuidOrNull(body.leadId) : null,
+    projectId: body.projectId ?? null,
     leadRef: body.leadId,
     projectName: body.projectName,
     clientName: body.clientName,
@@ -170,6 +174,9 @@ function designBodySchema(allowId: boolean) {
         .string()
         .nullish()
         .transform((value) => clean(value)),
+      projectId: optionalUuidField(
+        'El ID del proyecto debe ser un UUID válido',
+      ),
       projectName: textField(
         2,
         180,
@@ -238,6 +245,15 @@ export const ListDesignsQuery = z.object({
     .optional()
     .refine((value) => !value || uuidOrNull(value) !== null, DEAL_ID_MESSAGE)
     .transform((value) => (value ? (uuidOrNull(value) ?? '') : '')),
+  projectId: z
+    .string()
+    .optional()
+    .refine(
+      (value) => !value || uuidOrNull(value) !== null,
+      'El ID del proyecto debe ser un UUID válido',
+    )
+    .transform((value) => (value ? (uuidOrNull(value) ?? '') : ''))
+    .optional(),
   search: textField(0, 100, 'La búsqueda no puede superar 100 caracteres'),
 });
 

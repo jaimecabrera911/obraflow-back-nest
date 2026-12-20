@@ -38,6 +38,7 @@ export interface BranchSummary {
 /** Forma JSON de un trato (DealResponse de Go). */
 export interface DealResponse {
   id: string;
+  code?: string;
   clientId: string;
   client: ClientSummary;
   branchId: string;

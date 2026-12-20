@@ -31,6 +31,7 @@ export class DesignsService {
     input: SaveDesignInput,
   ): Promise<DesignProject> {
     await this.assertDealExists(input.dealId, tenantId);
+    await this.assertProjectExists(input.projectId, tenantId);
     try {
       return await this.repo.create(tenantId, userId, input);
     } catch (err) {
@@ -50,6 +51,7 @@ export class DesignsService {
     input: SaveDesignInput,
   ): Promise<DesignProject> {
     await this.assertDealExists(input.dealId, tenantId);
+    await this.assertProjectExists(input.projectId, tenantId);
     const item = await this.repo.update(id, tenantId, input);
     if (!item)
       throw new ApiError(404, 'NOT_FOUND', 'El proyecto de diseño no existe');
@@ -102,5 +104,15 @@ export class DesignsService {
     const exists = await this.repo.dealExistsForTenant(dealId, tenantId);
     if (!exists)
       throw new ApiError(404, 'NOT_FOUND', 'El trato asociado no existe');
+  }
+
+  private async assertProjectExists(
+    projectId: string | null,
+    tenantId: string,
+  ): Promise<void> {
+    if (projectId === null) return;
+    const exists = await this.repo.projectExistsForTenant(projectId, tenantId);
+    if (!exists)
+      throw new ApiError(404, 'NOT_FOUND', 'El proyecto asociado no existe');
   }
 }
