@@ -1,3 +1,4 @@
+import { roleInactiveError } from '../roles/role-inactive.js';
 import type { MemberArea } from '../members/members.schemas.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
@@ -51,6 +52,7 @@ export class InvitationsService {
         'No se puede invitar con el rol owner',
       );
     }
+    if (role.active === false) throw roleInactiveError();
 
     if (await this.repo.isMemberOfTenantByEmail(email, auth.tenantId)) {
       throw new ApiError(

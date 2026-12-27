@@ -13,6 +13,11 @@ export interface RoleRef {
   name: string;
 }
 
+/** Rol destino de una invitación. */
+export interface AssignableRole extends RoleRef {
+  active: boolean;
+}
+
 export interface InviterRef {
   id: string;
   name: string;

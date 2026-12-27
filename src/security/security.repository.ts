@@ -25,7 +25,9 @@ export class SecurityRepository {
 		FROM memberships m
 		INNER JOIN tenants t ON t.id = m.tenant_id
 		INNER JOIN users u ON u.id = m.user_id
+		-- Un rol desactivado no aporta permisos; la membresía y el rol se conservan.
 		LEFT JOIN role_permissions rp ON rp.role_id = m.role_id
+			AND EXISTS (SELECT 1 FROM roles ro WHERE ro.id = m.role_id AND ro.active)
 		WHERE m.user_id = $1 AND m.tenant_id = $2
 	`,
       [userId, tenantId],

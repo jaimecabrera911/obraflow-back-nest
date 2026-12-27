@@ -92,3 +92,28 @@ export const RoleBodySchema = z.object(
 );
 
 export type RoleBody = z.output<typeof RoleBodySchema>;
+
+export type RolePatch = { toggle: true; active: boolean } | { toggle: false; role: RoleBody; active?: boolean };
+
+const ActiveSchema = z.boolean({ error: JSON_INVALID_MESSAGE });
+
+/** PATCH: solo `{ active }` activa o desactiva; con nombre o permisos es la edición completa. */
+export const RolePatchSchema = z.unknown().transform((raw, ctx): RolePatch => {
+  const body = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  let active: boolean | undefined;
+  if (body && body.active !== undefined) {
+    const parsed = ActiveSchema.safeParse(body.active);
+    if (!parsed.success) {
+      ctx.addIssue({ code: 'custom', message: JSON_INVALID_MESSAGE });
+      return z.NEVER;
+    }
+    active = parsed.data;
+    if (!('name' in body) && !('description' in body) && !('permissions' in body)) return { toggle: true, active };
+  }
+  const role = RoleBodySchema.safeParse(raw);
+  if (!role.success) {
+    for (const issue of role.error.issues) ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
+    return z.NEVER;
+  }
+  return { toggle: false, role: role.data, ...(active === undefined ? {} : { active }) };
+});

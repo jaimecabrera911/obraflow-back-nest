@@ -1,3 +1,4 @@
+import { roleInactiveError } from '../roles/role-inactive.js';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../common/http/api-error.js';
@@ -11,6 +12,7 @@ import type {
   AcceptRepoResult,
   InvitationResponse,
   PendingInvitationItem,
+  AssignableRole,
   RoleRef,
 } from './invitations.types.js';
 
@@ -68,9 +70,9 @@ export class InvitationsRepository {
   async findRoleInTenant(
     roleId: string,
     tenantId: string,
-  ): Promise<RoleRef | null> {
-    const { rows } = await this.db.query<RoleRow>(
-      'SELECT id, name FROM roles WHERE id = $1 AND tenant_id = $2',
+  ): Promise<AssignableRole | null> {
+    const { rows } = await this.db.query<RoleRow & { active: boolean }>(
+      'SELECT id, name, active FROM roles WHERE id = $1 AND tenant_id = $2',
       [roleId, tenantId],
     );
     return rows[0] ?? null;
@@ -255,12 +257,14 @@ export class InvitationsRepository {
       }
 
       const role = (
-        await tx.query<{ name: string }>(
-          'SELECT name FROM roles WHERE id = $1 AND tenant_id = $2',
+        await tx.query<{ name: string; active: boolean }>(
+          'SELECT name, active FROM roles WHERE id = $1 AND tenant_id = $2',
           [inv.role_id, inv.tenant_id],
         )
       ).rows[0];
       if (role === undefined) throw invalidToken();
+      // La invitación sigue pendiente: se puede aceptar al reactivar el rol.
+      if (role.active === false) throw roleInactiveError();
 
       const existing = (
         await tx.query<{ id: string }>(

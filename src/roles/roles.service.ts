@@ -105,6 +105,12 @@ const PERMISSION_GROUPS: readonly PermissionGroupMeta[] = [
     scope: 'TENANT',
   },
   {
+    group: 'treasury',
+    name: 'Tesorería',
+    description: 'Cuentas bancarias de la empresa y medios de pago',
+    scope: 'TENANT',
+  },
+  {
     group: 'schedule',
     name: 'Cronograma',
     description: 'Tareas, Kanban y Gantt de obra',
@@ -176,6 +182,17 @@ export class RolesService {
         'No puedes editar tu propio rol',
       );
     return this.repo.updateRole(roleId, tenantId, input);
+  }
+
+  async setRoleActive(tenantId: string, userRoleId: string, roleId: string, active: boolean): Promise<RoleItem> {
+    const role = await this.repo.findRoleById(roleId, tenantId);
+    if (!role) throw new ApiError(404, 'NOT_FOUND', 'El rol no existe');
+    if (!active) {
+      if (role.isSystem) throw new ApiError(403, 'FORBIDDEN', 'No se pueden desactivar roles de sistema');
+      if (role.id === userRoleId)
+        throw new ApiError(409, 'SELF_ROLE_DEACTIVATE', 'No puedes desactivar el rol que tienes asignado');
+    }
+    return this.repo.setRoleActive(roleId, tenantId, active);
   }
 
   async deleteRole(tenantId: string, roleId: string): Promise<void> {

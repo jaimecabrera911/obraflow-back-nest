@@ -61,6 +61,7 @@ describe('RolesService (roles_test.go)', () => {
       'projects',
       'costing',
       'payments',
+      'treasury',
       'schedule',
       'timeclock',
       'dailylogs',
@@ -73,7 +74,7 @@ describe('RolesService (roles_test.go)', () => {
       permissions: [],
     });
     expect(catalog.slice(1).every((g) => g.scope === 'TENANT')).toBe(true);
-    expect(catalog.reduce((n, g) => n + g.permissions.length, 0)).toBe(43);
+    expect(catalog.reduce((n, g) => n + g.permissions.length, 0)).toBe(44);
     expect(catalog[1].permissions[0]).toEqual({
       key: 'tenant.view',
       description: 'Ver los datos del tenant',

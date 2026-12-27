@@ -4,6 +4,7 @@ import { isUniqueViolation } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
 
 export interface RoleDetail {
+  active: boolean;
   id: string;
   name: string;
   description: string | null;
@@ -13,6 +14,7 @@ export interface RoleDetail {
 }
 
 export interface RoleItem {
+  active: boolean;
   id: string;
   name: string;
   description: string | null;
@@ -21,6 +23,7 @@ export interface RoleItem {
 }
 
 export interface RoleRow {
+  active: boolean;
   id: string;
   name: string;
   description: string | null;
@@ -29,12 +32,15 @@ export interface RoleRow {
 }
 
 export interface RoleInput {
+  /** Ausente: no cambia. */
+  active?: boolean;
   name: string;
   description: string | null;
   permissions: string[];
 }
 
 interface RoleDetailRow {
+  active: boolean;
   id: string;
   name: string;
   description: string | null;
@@ -43,6 +49,7 @@ interface RoleDetailRow {
 }
 
 interface RoleItemRow {
+  active: boolean;
   id: string;
   name: string;
   description: string | null;
@@ -60,7 +67,7 @@ export class RolesRepository {
   async findRolesWithDetails(tenantId: string): Promise<RoleDetail[]> {
     const { rows } = await this.db.query<RoleDetailRow>(
       `
-      SELECT ro.id, ro.name, ro.description, ro.is_system, count(DISTINCT m.id)::int AS member_count
+      SELECT ro.id, ro.name, ro.description, ro.is_system, ro.active, count(DISTINCT m.id)::int AS member_count
       FROM roles ro
       LEFT JOIN memberships m ON m.role_id = ro.id AND m.tenant_id = ro.tenant_id
       WHERE ro.tenant_id = $1
@@ -75,6 +82,7 @@ export class RolesRepository {
       name: row.name,
       description: row.description,
       isSystem: row.is_system,
+      active: row.active,
       memberCount: row.member_count,
       permissions: [],
     }));
@@ -105,9 +113,10 @@ export class RolesRepository {
       name: string;
       description: string | null;
       is_system: boolean;
+      active: boolean;
       tenant_id: string;
     }>(
-      'SELECT id, name, description, is_system, tenant_id FROM roles WHERE id = $1 AND tenant_id = $2',
+      'SELECT id, name, description, is_system, active, tenant_id FROM roles WHERE id = $1 AND tenant_id = $2',
       [id, tenantId],
     );
     const row = rows[0];
@@ -117,6 +126,7 @@ export class RolesRepository {
       name: row.name,
       description: row.description,
       isSystem: row.is_system,
+      active: row.active,
       tenantId: row.tenant_id,
     };
   }
@@ -129,7 +139,7 @@ export class RolesRepository {
           `
           INSERT INTO roles (tenant_id, name, description, is_system)
           VALUES ($1, $2, $3, false)
-          RETURNING id, name, description, is_system
+          RETURNING id, name, description, is_system, active
         `,
           [tenantId, input.name, input.description],
         );
@@ -154,6 +164,7 @@ export class RolesRepository {
         name: row.name,
         description: row.description,
         isSystem: row.is_system,
+        active: row.active,
         permissions: [...input.permissions],
       };
     });
@@ -169,11 +180,11 @@ export class RolesRepository {
       try {
         const res = await tx.query<RoleItemRow>(
           `
-          UPDATE roles SET name = $1, description = $2, updated_at = $3
+          UPDATE roles SET name = $1, description = $2, updated_at = $3${input.active === undefined ? '' : ', active = $6'}
           WHERE id = $4 AND tenant_id = $5
-          RETURNING id, name, description, is_system
+          RETURNING id, name, description, is_system, active
         `,
-          [input.name, input.description, new Date(), id, tenantId],
+          [input.name, input.description, new Date(), id, tenantId, ...(input.active === undefined ? [] : [input.active])],
         );
         row = res.rows[0];
       } catch (err) {
@@ -197,9 +208,33 @@ export class RolesRepository {
         name: row.name,
         description: row.description,
         isSystem: row.is_system,
+        active: row.active,
         permissions: [...input.permissions],
       };
     });
+  }
+
+  /** Activa o desactiva sin tocar los permisos guardados. */
+  async setRoleActive(id: string, tenantId: string, active: boolean): Promise<RoleItem> {
+    const { rows } = await this.db.query<RoleItemRow>(
+      `UPDATE roles SET active = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2
+       RETURNING id, name, description, is_system, active`,
+      [id, tenantId, active],
+    );
+    const row = rows[0];
+    if (!row) throw new ApiError(404, 'NOT_FOUND', 'El rol no existe');
+    const permissions = await this.db.query<{ permission_key: string }>(
+      'SELECT permission_key FROM role_permissions WHERE role_id = $1',
+      [id],
+    );
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      isSystem: row.is_system,
+      active: row.active,
+      permissions: permissions.rows.map((p) => p.permission_key),
+    };
   }
 
   async countMembersWithRole(

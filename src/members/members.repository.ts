@@ -20,6 +20,11 @@ export interface RoleRef {
   name: string;
 }
 
+/** Rol destino de una asignación. */
+export interface AssignableRole extends RoleRef {
+  active: boolean;
+}
+
 export interface MemberItem {
   userId: string;
   name: string;
@@ -198,14 +203,14 @@ export class MembersRepository {
     };
   }
 
-  async findRole(tenantId: string, roleId: string): Promise<RoleRef | null> {
+  async findRole(tenantId: string, roleId: string): Promise<AssignableRole | null> {
     const row = (
-      await this.db.query<{ id: string; name: string }>(
-        'SELECT id, name FROM roles WHERE tenant_id = $1 AND id = $2',
+      await this.db.query<{ id: string; name: string; active: boolean }>(
+        'SELECT id, name, active FROM roles WHERE tenant_id = $1 AND id = $2',
         [tenantId, roleId],
       )
     ).rows[0];
-    return row ? { id: row.id, name: row.name } : null;
+    return row ? { id: row.id, name: row.name, active: row.active } : null;
   }
 
   updateMemberRole(

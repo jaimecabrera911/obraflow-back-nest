@@ -326,7 +326,8 @@ export class AuthRepository {
 
   async permissionsOf(roleId: string): Promise<string[]> {
     const { rows } = await this.db.query<{ permission_key: string }>(
-      `SELECT permission_key FROM role_permissions WHERE role_id = $1`,
+      `SELECT rp.permission_key FROM role_permissions rp
+       JOIN roles r ON r.id = rp.role_id AND r.active WHERE rp.role_id = $1`,
       [roleId],
     );
     return rows.map((row) => row.permission_key);

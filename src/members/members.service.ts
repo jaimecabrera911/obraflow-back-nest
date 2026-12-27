@@ -1,3 +1,4 @@
+import { roleInactiveError } from '../roles/role-inactive.js';
 import { CRM_ASSIGNEE_AREAS } from './members.schemas.js';
 import type { MemberArea } from './members.schemas.js';
 
@@ -93,6 +94,7 @@ export class MembersService {
         'VALIDATION_ERROR',
         'No se puede asignar el rol owner',
       );
+    if (targetRole.active === false) throw roleInactiveError();
 
     return this.repo.updateMemberRole(auth.tenantId, targetUserId, roleId);
   }
@@ -127,6 +129,7 @@ export class MembersService {
         'No se puede asignar el rol owner',
       );
     }
+    if (targetRole.active === false) throw roleInactiveError();
     if (!(await this.repo.documentTypeExists(body.tipoDocumento))) {
       throw new ApiError(
         400,
@@ -261,6 +264,7 @@ export class MembersService {
           'No se puede asignar el rol owner',
         );
       }
+      if (targetRole.active === false) throw roleInactiveError();
     }
 
     if (body.activo === false) {

@@ -14,8 +14,8 @@ import {
   RequireAnyPermissions,
   RequirePermissions,
 } from '../security/decorators.js';
-import { RoleBodySchema, ROLE_ID_MESSAGE } from './roles.schemas.js';
-import type { RoleBody } from './roles.schemas.js';
+import { RoleBodySchema, RolePatchSchema, ROLE_ID_MESSAGE } from './roles.schemas.js';
+import type { RoleBody, RolePatch } from './roles.schemas.js';
 import { JsonBodyPipe } from '../common/validation/json-body.pipe.js';
 import { ParseUuidPipe } from './roles.pipes.js';
 import type { RoleInput } from './roles.repository.js';
@@ -62,14 +62,13 @@ export class RolesController {
   updateRole(
     @CurrentAuth() auth: AuthContext,
     @Param('id', new ParseUuidPipe(ROLE_ID_MESSAGE)) roleId: string,
-    @Body(new JsonBodyPipe(RoleBodySchema)) body: RoleBody,
+    @Body(new JsonBodyPipe(RolePatchSchema)) body: RolePatch,
   ) {
-    return this.service.updateRole(
-      auth.tenantId,
-      auth.roleId,
-      roleId,
-      toRoleInput(body),
-    );
+    if (body.toggle) return this.service.setRoleActive(auth.tenantId, auth.roleId, roleId, body.active);
+    return this.service.updateRole(auth.tenantId, auth.roleId, roleId, {
+      ...toRoleInput(body.role),
+      ...(body.active === undefined ? {} : { active: body.active }),
+    });
   }
 
   @RequirePermissions('roles.manage')
