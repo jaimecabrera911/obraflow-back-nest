@@ -34,6 +34,7 @@ import type {
 
 /** Quien no ve márgenes (RN-001) tampoco ve ni fija precios de proveedor. */
 const PRICE_PERMISSION = 'budgets.margins.view';
+const BANK_PERMISSION = 'suppliers.manage';
 
 class UuidPipe implements PipeTransform<string, string> {
   constructor(private readonly message: string) {}
@@ -48,8 +49,14 @@ const offeringIdPipe = () =>
 const itemIdPipe = () =>
   new UuidPipe('El ID del insumo debe ser un UUID válido');
 
-/** Los campos de texto NULL se omiten de la respuesta. */
-function presentSupplier(s: Supplier): Record<string, unknown> {
+/**
+ * Los campos de texto NULL se omiten de la respuesta.
+ * Los datos de pago solo salen para quien gestiona proveedores.
+ */
+export function presentSupplier(
+  s: Supplier,
+  canSeeBank: boolean,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {
     id: s.id,
     name: s.name,
@@ -59,6 +66,7 @@ function presentSupplier(s: Supplier): Record<string, unknown> {
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };
+  if (s.tradeName !== null) out.tradeName = s.tradeName;
   if (s.categoryId !== null) out.categoryId = s.categoryId;
   if (s.categoryName !== null) out.categoryName = s.categoryName;
   if (s.departmentId !== null) out.departmentId = s.departmentId;
@@ -70,7 +78,9 @@ function presentSupplier(s: Supplier): Record<string, unknown> {
   if (s.taxId !== null) out.taxId = s.taxId;
   if (s.phone !== null) out.phone = s.phone;
   if (s.email !== null) out.email = s.email;
-  if (s.bankInfo !== null) out.bankInfo = s.bankInfo;
+  if (canSeeBank && s.bankInfo !== null) out.bankInfo = s.bankInfo;
+  if (s.preferredPaymentMethodId) out.preferredPaymentMethodId = s.preferredPaymentMethodId;
+  if (s.preferredPaymentMethodName) out.preferredPaymentMethodName = s.preferredPaymentMethodName;
   if (s.notes !== null) out.notes = s.notes;
   return out;
 }
@@ -107,6 +117,8 @@ function presentOffering(
 function toSaveInput(body: SaveSupplierBodyInput): SaveSupplierInput {
   return {
     name: body.name,
+    tradeName: body.tradeName,
+    preferredPaymentMethodId: body.preferredPaymentMethodId,
     category: body.category,
     categoryId: body.categoryId,
     departmentId: body.departmentId ?? null,
@@ -135,7 +147,8 @@ export class SuppliersController {
     query: ListSuppliersQueryInput,
   ) {
     const items = await this.service.list(auth.tenantId, query);
-    return { data: items.map(presentSupplier) };
+    const canSeeBank = auth.hasPermission(BANK_PERMISSION);
+    return { data: items.map((s) => presentSupplier(s, canSeeBank)) };
   }
 
   @RequirePermissions('suppliers.manage')
@@ -149,7 +162,7 @@ export class SuppliersController {
       auth.userId,
       toSaveInput(body),
     );
-    return presentSupplier(s);
+    return presentSupplier(s, true);
   }
 
   @RequirePermissions('suppliers.view')
@@ -161,7 +174,7 @@ export class SuppliersController {
     const { supplier, offerings } = await this.service.get(auth.tenantId, id);
     const canSeePrice = auth.hasPermission(PRICE_PERMISSION);
     return {
-      ...presentSupplier(supplier),
+      ...presentSupplier(supplier, auth.hasPermission(BANK_PERMISSION)),
       offerings: offerings.map((o) => presentOffering(o, canSeePrice)),
     };
   }
@@ -175,6 +188,7 @@ export class SuppliersController {
   ) {
     return presentSupplier(
       await this.service.update(auth.tenantId, id, toSaveInput(body)),
+      true,
     );
   }
 

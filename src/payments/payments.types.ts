@@ -34,6 +34,7 @@ export interface PaymentRow {
   reference: string | null;
   bank_id: string | null;
   bank_name: string | null;
+  bank_account_id: string | null;
   created_at: string | Date;
   voided_at: string | Date | null;
   void_reason: string | null;
@@ -49,6 +50,7 @@ export interface PaymentDto {
   reference: string | null;
   bankId: string | null;
   bankName: string | null;
+  bankAccountId: string | null;
   createdAt: string;
   voidedAt: string | null;
   voidReason: string | null;
@@ -120,6 +122,7 @@ export interface CreatePaymentInput {
   date?: string;
   reference?: string | null;
   bankId?: string | null;
+  bankAccountId?: string | null;
 }
 
 export interface UpdatePaymentInput {
@@ -128,6 +131,7 @@ export interface UpdatePaymentInput {
   date?: string;
   reference?: string | null;
   bankId?: string | null;
+  bankAccountId?: string | null;
 }
 
 export interface PaymentForCalc {

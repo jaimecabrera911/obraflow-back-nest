@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
+import { TreasuryService } from '../treasury/treasury.service.js';
 import { SupplierCategoriesService } from './supplier-categories.service.js';
 import { SuppliersRepository } from './suppliers.repository.js';
 import type {
@@ -20,13 +21,18 @@ export class SuppliersService {
   constructor(
     private readonly repo: SuppliersRepository,
     private readonly categories: SupplierCategoriesService,
+    private readonly treasury: TreasuryService,
   ) {}
 
   /** Resuelve la categoría y valida departamento/ciudad antes de guardar. */
   private async prepare(
     tenantId: string,
     input: SaveSupplierInput,
+    currentMethodId?: string | null,
   ): Promise<SaveSupplierInput> {
+    if (input.preferredPaymentMethodId) {
+      await this.treasury.assertMethodId(tenantId, input.preferredPaymentMethodId, 'preferredPaymentMethodId', currentMethodId);
+    }
     if (!(await this.repo.locationIsValid(input.departmentId, input.cityId))) {
       throw new ApiError(
         400,
@@ -72,10 +78,11 @@ export class SuppliersService {
     id: string,
     input: SaveSupplierInput,
   ): Promise<Supplier> {
+    const current = input.preferredPaymentMethodId ? await this.repo.get(tenantId, id) : null;
     const found = await this.repo.update(
       tenantId,
       id,
-      await this.prepare(tenantId, input),
+      await this.prepare(tenantId, input, current?.preferredPaymentMethodId),
     );
     if (!found) throw supplierNotFound();
     return (await this.repo.get(tenantId, id)) as Supplier;

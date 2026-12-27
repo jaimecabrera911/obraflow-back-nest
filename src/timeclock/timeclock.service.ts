@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FileStore } from '../storage/file-store.service.js';
 import { sniffLogoMime } from '../tenants/tenant-profile.schemas.js';
-import { projectClosedError } from '../projects/project-open.js';
+import { assertCanRegister } from '../projects/project-open.js';
 import { ApiError } from '../common/http/api-error.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { csvCell, gpsFlags, MAX_PHOTO_BYTES, photoExt, photoMime, resolveMarkTime, workedHours } from './timeclock.logic.js';
@@ -78,8 +78,8 @@ export class TimeclockService {
     await this.repo.closeExpired(auth.tenantId);
     if (!(await this.repo.canWorkOn(auth.tenantId, projectId, auth.userId, auth.hasPermission('projects.view_all'))))
       throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
-    if (!auth.hasPermission('projects.manage') && (await this.repo.isProjectCompleted(auth.tenantId, projectId)))
-      throw projectClosedError();
+    const status = await this.repo.findProjectStatus(auth.tenantId, projectId);
+    assertCanRegister(status, 'clockin', auth.hasPermission('projects.manage'));
     const { at, flags } = resolveMarkTime(m.deviceAt, new Date());
     const id = await this.repo.clockIn({
       tenantId: auth.tenantId,

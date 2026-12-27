@@ -446,7 +446,7 @@ export class BudgetsRepository {
       const project = await tx.query<{ id: string }>(
         `
 		INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget, client_id, branch_id)
-		VALUES ($1, $2, $3, $4, $5, $6, 'active', 'COP', $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, 'approved', 'COP', $7, $8, $9)
 		RETURNING id`,
         [
           tenantId,

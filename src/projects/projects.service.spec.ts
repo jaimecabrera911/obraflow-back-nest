@@ -163,7 +163,7 @@ describe('ProjectsService (portado de internal/projects/projects_test.go)', () =
     expect(res.deal).toEqual({ id: 'd1', stage: 'won', projectId: 'p1' });
     expect(res.project.budgetItemsCount).toBe(1);
     expect(res.project.name).toBe('Edificio');
-    expect(res.project.status).toBe('planning');
+    expect(res.project.status).toBe('approved');
     expect(res.project.currency).toBe('USD');
     expect(res.project.initialBudget).toBe(1463700);
     expect(res.project.branchId).toBe('b1');
@@ -338,7 +338,7 @@ describe('ProjectsService.createDirectProject', () => {
     );
   });
 
-  it('applies the Go defaults (code OBRA-*, status active, currency COP) and maps 23505 to 409', async () => {
+  it('applies the Go defaults (code OBRA-*, status study, currency COP) and maps 23505 to 409', async () => {
     const uniqueViolation = Object.assign(new Error('dup'), { code: '23505' });
      const query = vi.fn(async (sql: string, _params?: unknown[]) => {
        if (sql.includes('tenant_project_sequences')) return { rows: [{ project_number: 1 }] };
@@ -364,7 +364,7 @@ describe('ProjectsService.createDirectProject', () => {
     const params = query.mock.calls[0]?.[1] as unknown[];
     // Con código propio no se consume el consecutivo: la primera consulta es el INSERT.
     expect(params[5]).toBe('AB-1');
-    expect(params[16]).toBe('active');
+    expect(params[16]).toBe('study');
     expect(params[17]).toBe('COP');
   });
 });

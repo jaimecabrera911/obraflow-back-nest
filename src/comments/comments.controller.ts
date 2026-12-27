@@ -12,7 +12,7 @@ const CommentBody = z.object({ body: z.string().max(40_000) }).strict();
 type CommentBodyInput = z.infer<typeof CommentBody>;
 
 /**
- * Leer y comentar exige poder ver la tarjeta (crm.deals.view / schedule.view); editar o eliminar,
+ * Leer y comentar exige poder ver la tarjeta (crm.deals.view / schedule.view / costing.view); editar o eliminar,
  * ser el autor. Las tareas van bajo `tasks` para no chocar con `schedule/:taskId/comments` (JSON legado).
  */
 @Controller()
@@ -56,6 +56,29 @@ export class CommentsController {
     @Body(new ZodValidationPipe(CommentBody)) b: CommentBodyInput,
   ) {
     return this.service.create(auth, { column: 'task_id', id: taskId, projectId }, b.body);
+  }
+
+  @UseGuards(ProjectScopeGuard)
+  @RequirePermissions('costing.view')
+  @Get('crm/projects/:projectId/expenses/:expenseId/comments')
+  listExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Param('projectId', new UuidParamPipe('El ID del proyecto debe ser un UUID válido')) projectId: string,
+    @Param('expenseId', new UuidParamPipe('El ID del gasto debe ser un UUID válido')) expenseId: string,
+  ) {
+    return this.service.list(auth, { column: 'expense_id', id: expenseId, projectId });
+  }
+
+  @UseGuards(ProjectScopeGuard)
+  @RequirePermissions('costing.view')
+  @Post('crm/projects/:projectId/expenses/:expenseId/comments')
+  createExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Param('projectId', new UuidParamPipe('El ID del proyecto debe ser un UUID válido')) projectId: string,
+    @Param('expenseId', new UuidParamPipe('El ID del gasto debe ser un UUID válido')) expenseId: string,
+    @Body(new ZodValidationPipe(CommentBody)) b: CommentBodyInput,
+  ) {
+    return this.service.create(auth, { column: 'expense_id', id: expenseId, projectId }, b.body);
   }
 
   @RequirePermissions()

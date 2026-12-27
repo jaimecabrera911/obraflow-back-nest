@@ -65,12 +65,12 @@ export class TimeclockRepository {
     );
   }
 
-  async isProjectCompleted(tenantId: string, projectId: string): Promise<boolean> {
-    const { rows } = await this.db.query(
-      "SELECT 1 FROM projects WHERE id = $1 AND tenant_id = $2 AND status = 'completed'",
-      [projectId, tenantId],
-    );
-    return rows.length > 0;
+  async findProjectStatus(tenantId: string, projectId: string): Promise<string | null> {
+    const { rows } = await this.db.query<{ status: string }>('SELECT status FROM projects WHERE id = $1 AND tenant_id = $2', [
+      projectId,
+      tenantId,
+    ]);
+    return rows[0]?.status ?? null;
   }
 
   async canWorkOn(tenantId: string, projectId: string, userId: string, viewAll: boolean): Promise<boolean> {

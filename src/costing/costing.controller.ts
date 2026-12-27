@@ -18,7 +18,7 @@ import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { Response } from 'express';
 import { parseUuid } from '../common/http/helpers.js';
 import { validationError } from '../common/http/api-error.js';
-import { ProjectOpenGuard } from '../projects/project-open.js';
+import { ChangeRequestOpenGuard, ExpenseOpenGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import type { AuthContext } from '../security/auth-context.js';
@@ -35,7 +35,9 @@ import { clientIp } from '../ratelimit/client-key.js';
 import { redactChangeOrder, redactChapter, redactCosting } from './costing.redaction.js';
 import { CostingService } from './costing.service.js';
 import {
+  cleanFileName,
   detectReceiptMime,
+  exceedsImageLimit,
   ExpenseReceiptUploadInterceptor,
   type UploadedReceipt,
 } from './expense-receipt.js';
@@ -58,6 +60,9 @@ const MSG_EXPENSE_ID = 'El ID del gasto debe ser un UUID válido';
 const MSG_RECEIPT_ID = 'El ID del comprobante debe ser un UUID válido';
 const MSG_CHANGE_ORDER_ID =
   'El ID de la orden de cambio debe ser un UUID válido';
+
+// Aprobar admite no enviar cuerpo.
+const ReviewBody = z.strictObject({ reason: z.string().max(1000, 'El motivo admite máximo 1000 caracteres').optional() });
 
 @UseGuards(ProjectScopeGuard)
 @Controller('crm/projects/:id')
@@ -101,10 +106,12 @@ export class CostingController {
       auth.userId,
       body,
       auth.hasPermission('projects.manage'),
+      !auth.hasPermission('costing.manage'),
     );
   }
 
-  @RequirePermissions('costing.manage')
+  // Sin costing.manage solo se corrige un gasto propio pendiente o rechazado (lo decide el servicio).
+  @RequirePermissions('costing.view')
   @Put('expenses/:expenseId')
   async updateExpense(
     @CurrentAuth() auth: AuthContext,
@@ -115,7 +122,11 @@ export class CostingController {
     const projectId = parseUuid(id, MSG_PROJECT_ID);
     const expId = parseUuid(expenseId, MSG_EXPENSE_ID);
     const body = decodeBody(ExpenseBody, raw);
-    return this.service.updateExpense(auth.tenantId, projectId, expId, body);
+    return this.service.updateExpense(auth.tenantId, projectId, expId, body, {
+      userId: auth.userId,
+      ownerOnly: !auth.hasPermission('costing.manage'),
+      isProjectManager: auth.hasPermission('projects.manage'),
+    });
   }
 
   @RequirePermissions('costing.manage')
@@ -134,25 +145,41 @@ export class CostingController {
   @RequirePermissions('costing.manage')
   @Post('expenses/:expenseId/approve')
   @HttpCode(200)
-  approveExpense(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Param('expenseId') expenseId: string) {
-    return this.reviewExpense(auth, id, expenseId, 'approved');
+  approveExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Param('expenseId') expenseId: string,
+    @Body(new ZodValidationPipe(ReviewBody, { allowEmptyBody: true })) body?: z.infer<typeof ReviewBody>,
+  ) {
+    return this.reviewExpense(auth, id, expenseId, 'approved', body?.reason);
   }
 
   @RequirePermissions('costing.manage')
   @Post('expenses/:expenseId/reject')
   @HttpCode(200)
-  rejectExpense(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Param('expenseId') expenseId: string) {
-    return this.reviewExpense(auth, id, expenseId, 'rejected');
+  rejectExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Param('expenseId') expenseId: string,
+    @Body(new ZodValidationPipe(ReviewBody, { allowEmptyBody: true })) body?: z.infer<typeof ReviewBody>,
+  ) {
+    return this.reviewExpense(auth, id, expenseId, 'rejected', body?.reason);
   }
 
-  private reviewExpense(auth: AuthContext, id: string, expenseId: string, status: 'approved' | 'rejected') {
+  private reviewExpense(
+    auth: AuthContext,
+    id: string,
+    expenseId: string,
+    status: 'approved' | 'rejected',
+    reason?: string,
+  ) {
     const projectId = parseUuid(id, MSG_PROJECT_ID);
     const expId = parseUuid(expenseId, MSG_EXPENSE_ID);
-    return this.service.reviewExpense(auth.tenantId, projectId, expId, status, auth.userId);
+    return this.service.reviewExpense(auth.tenantId, projectId, expId, status, auth.userId, reason);
   }
 
   @RequirePermissions('costing.view')
-  @UseGuards(ProjectOpenGuard)
+  @UseGuards(ChangeRequestOpenGuard)
   @Post('change-orders/request')
   async requestChangeOrder(
     @CurrentAuth() auth: AuthContext,
@@ -180,7 +207,7 @@ export class CostingController {
 
   // Go exige projects.view para subir comprobantes. Se mantiene.
   @RequirePermissions('costing.view')
-  @UseGuards(ProjectOpenGuard)
+  @UseGuards(ExpenseOpenGuard)
   @Post('expense-receipts')
   @UseInterceptors(ExpenseReceiptUploadInterceptor)
   uploadExpenseReceipt(
@@ -193,20 +220,23 @@ export class CostingController {
       throw validationError('Datos inválidos', [
         {
           path: 'file',
-          message: 'La imagen del comprobante es obligatoria (RN-003)',
+          message: 'El archivo del comprobante es obligatorio (RN-003)',
         },
       ]);
     }
     if (file.size === 0) {
       throw validationError('Datos inválidos', [
-        { path: 'file', message: 'La imagen está vacía' },
+        { path: 'file', message: 'El archivo está vacío' },
       ]);
     }
     const mime = detectReceiptMime(file.buffer);
     if (!mime) {
       throw validationError('Datos inválidos', [
-        { path: 'file', message: 'Formato no válido; solo JPEG, PNG o WebP' },
+        { path: 'file', message: 'Formato no válido; solo JPEG, PNG, WebP o PDF' },
       ]);
+    }
+    if (exceedsImageLimit(mime, file.size)) {
+      throw validationError('Datos inválidos', [{ path: 'file', message: 'La imagen no puede superar 2 MB' }]);
     }
     return this.service.uploadExpenseReceipt(
       auth.tenantId,
@@ -214,6 +244,7 @@ export class CostingController {
       auth.userId,
       mime,
       file.buffer,
+      cleanFileName(file.originalname, mime),
     );
   }
 
@@ -238,6 +269,8 @@ export class CostingController {
       'Content-Length': String(file.data.length),
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
+      // Un PDF puede traer contenido activo: se descarga, nunca se muestra en el origen de la API.
+      'Content-Disposition': `${file.contentType === 'application/pdf' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
     });
     // end() en vez de send(): sin ETag, como el Go.
     res.status(200).end(file.data);

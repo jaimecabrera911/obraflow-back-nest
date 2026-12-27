@@ -9,9 +9,11 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiErrorFilter } from '../common/http/api-error.filter.js';
-import { EXPENSE_RECEIPT_MAX_BYTES } from './costing.types.js';
+import { EXPENSE_PDF_MAX_BYTES, EXPENSE_RECEIPT_MAX_BYTES } from './costing.types.js';
 import {
+  cleanFileName,
   detectReceiptMime,
+  exceedsImageLimit,
   ExpenseReceiptUploadInterceptor,
   type UploadedReceipt,
 } from './expense-receipt.js';
@@ -42,9 +44,21 @@ describe('detectReceiptMime', () => {
     expect(detectReceiptMime(WEBP_BYTES)).toBe('image/webp');
   });
 
+  it('reconoce PDF y le aplica un tope distinto al de las imágenes', () => {
+    expect(detectReceiptMime(Buffer.from('%PDF-1.7'))).toBe('application/pdf');
+    expect(exceedsImageLimit('image/jpeg', EXPENSE_RECEIPT_MAX_BYTES + 1)).toBe(true);
+    expect(exceedsImageLimit('application/pdf', EXPENSE_RECEIPT_MAX_BYTES + 1)).toBe(false);
+  });
+
+  it('limpia el nombre original y recupera los acentos', () => {
+    const latin1 = Buffer.from('../x/remisión "1".pdf', 'utf8').toString('latin1');
+    expect(cleanFileName(latin1, 'application/pdf')).toBe('remisión 1.pdf');
+    expect(cleanFileName('', 'image/png')).toBe('comprobante.png');
+  });
+
   it('rechaza otros formatos y datos truncados', () => {
     expect(detectReceiptMime(Buffer.from('GIF89a'))).toBeNull();
-    expect(detectReceiptMime(Buffer.from('%PDF-1.4'))).toBeNull();
+    expect(detectReceiptMime(Buffer.from(' %PDF-1.4'))).toBeNull();
     expect(
       detectReceiptMime(Buffer.from('RIFF\x00\x00\x00\x00WAVE', 'latin1')),
     ).toBeNull();
@@ -80,10 +94,10 @@ describe('ExpenseReceiptUploadInterceptor', () => {
     expect(res.body).toEqual({ size: PNG_BYTES.length, mime: 'image/png' });
   });
 
-  it('responde 400 con el mensaje de Go si el archivo supera 2 MB', async () => {
+  it('responde 400 si el archivo supera el tope de 10 MB', async () => {
     const res = await request(app.getHttpServer())
       .post('/probe/receipt')
-      .attach('file', Buffer.alloc(EXPENSE_RECEIPT_MAX_BYTES + 1), {
+      .attach('file', Buffer.alloc(EXPENSE_PDF_MAX_BYTES + 1), {
         filename: 'grande.jpg',
         contentType: 'image/jpeg',
       });
@@ -93,7 +107,7 @@ describe('ExpenseReceiptUploadInterceptor', () => {
       statusCode: 400,
       error: 'VALIDATION_ERROR',
       message: 'Datos inválidos',
-      details: [{ path: 'file', message: 'La imagen no puede superar 2 MB' }],
+      details: [{ path: 'file', message: 'El archivo no puede superar 10 MB' }],
     });
   });
 

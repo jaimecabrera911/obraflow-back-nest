@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module.js';
 import { DocumentsModule } from '../documents/documents.module.js';
+import { TreasuryModule } from '../treasury/treasury.module.js';
 import { BanksController } from './banks.controller.js';
 import { BanksRepository } from './banks.repository.js';
 import { BanksService } from './banks.service.js';
@@ -11,7 +12,7 @@ import { PaymentsService } from './payments.service.js';
 
 /** Módulo de Cobros: cuentas por cobrar de obras, hitos, abonos y catálogo de bancos. */
 @Module({
-  imports: [DatabaseModule, DocumentsModule],
+  imports: [DatabaseModule, DocumentsModule, TreasuryModule],
   controllers: [PaymentsController, LegacyProjectPaymentsController, BanksController],
   providers: [PaymentsRepository, PaymentsService, BanksRepository, BanksService],
   exports: [PaymentsService],

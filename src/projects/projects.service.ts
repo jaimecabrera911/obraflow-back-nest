@@ -129,6 +129,13 @@ export class ProjectsService {
     id: string,
     body: UpdateProjectBody,
   ): Promise<ProjectResponse> {
+    if (body.status !== undefined && body.status !== (await this.getProject(tenantId, id)).status) {
+      throw new ApiError(
+        409,
+        'STATUS_CHANGE_NOT_ALLOWED',
+        'El estado de la obra se cambia desde "Cambiar estado", indicando el documento que lo respalda.',
+      );
+    }
     const input: UpdateProjectInput = {
       ...(body.clientId !== undefined ? { clientId: body.clientId } : {}),
       ...(body.name !== undefined ? { name: body.name } : {}),
@@ -139,7 +146,6 @@ export class ProjectsService {
       ...(body.city !== undefined ? { city: body.city } : {}),
       ...(body.projectType !== undefined ? { projectType: body.projectType } : {}),
       ...(body.assignedUserId !== undefined ? { assignedUserId: body.assignedUserId } : {}),
-      ...(body.status !== undefined ? { status: body.status } : {}),
       ...(body.initialBudget !== undefined ? { initialBudget: body.initialBudget } : {}),
       ...(body.notes !== undefined ? { notes: body.notes } : {}),
     };
@@ -241,7 +247,7 @@ export class ProjectsService {
         clientId: deal.clientId,
         code: input.projectCode,
         name: input.projectName ?? deal.title,
-        status: 'planning',
+        status: 'approved',
         currency: approved.currency,
         initialBudget: approved.total,
         startDate: input.startDate,

@@ -1,3 +1,4 @@
+import type { ProjectStatus } from './lifecycle.js';
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { isoUtc, isUniqueViolation } from '../common/http/helpers.js';
@@ -312,10 +313,8 @@ export class ProjectsRepository {
         ).rows[0];
         code = `P${String(sequence.project_number).padStart(7, '0')}`;
       }
-      const status =
-        input.status && input.status.trim() !== ''
-          ? input.status.trim()
-          : 'active';
+      // Nace aprobada si viene de un presupuesto firmado; a mano, en estudio. Lo que envíe el cliente no cuenta.
+      const status: ProjectStatus = input.budgetId ? 'approved' : 'study';
       const currency =
         input.currency && input.currency.trim() !== ''
           ? input.currency.trim().toUpperCase()
@@ -494,7 +493,6 @@ export class ProjectsRepository {
     if (input.city !== undefined) push('city', input.city);
     if (input.projectType !== undefined) push('project_type', input.projectType);
     if (input.assignedUserId !== undefined) push('assigned_user_id', input.assignedUserId);
-    if (input.status !== undefined) push('status', input.status);
     if (input.initialBudget !== undefined) push('initial_budget', input.initialBudget);
     if (input.estimatedEndDate !== undefined) push('estimated_end_date', input.estimatedEndDate);
     if (input.notes !== undefined) push('notes', input.notes);

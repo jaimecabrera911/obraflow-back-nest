@@ -1,6 +1,8 @@
 export interface Supplier {
   id: string;
   name: string;
+  /** Nombre comercial; `name` es la razón social. */
+  tradeName: string | null;
   /** Código de la categoría (material, finish... o uno propio del tenant). */
   category: string;
   categoryId: string | null;
@@ -17,6 +19,8 @@ export interface Supplier {
   bankInfo: string | null;
   notes: string | null;
   isActive: boolean;
+  preferredPaymentMethodId: string | null;
+  preferredPaymentMethodName: string | null;
   offeringsCount: number;
   createdAt: string;
   updatedAt: string;
@@ -24,6 +28,8 @@ export interface Supplier {
 
 export interface SaveSupplierInput {
   name: string;
+  /** undefined al editar = conservar el valor actual. */
+  tradeName?: string | null;
   /** Código histórico; se usa si no llega categoryId. */
   category?: string;
   categoryId?: string;
@@ -38,6 +44,8 @@ export interface SaveSupplierInput {
   notes: string | null;
   /** undefined al editar = conservar el valor actual; al crear = true. */
   isActive?: boolean;
+  /** undefined al editar = conservar el valor actual. */
+  preferredPaymentMethodId?: string | null;
 }
 
 export interface SupplierListQuery {

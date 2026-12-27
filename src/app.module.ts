@@ -1,3 +1,4 @@
+import { TreasuryModule } from './treasury/treasury.module.js';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
@@ -86,6 +87,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     BudgetsModule,
     ProjectsModule,
     PaymentsModule,
+    TreasuryModule,
     DailyLogsModule,
     CostingModule,
     CloseoutModule,

@@ -3,6 +3,7 @@ import { ApiError, validationError } from '../common/http/api-error.js';
 import { round2 } from '../documents/budget-math.js';
 import { getBogotaBaseDate, parseIsoDate } from '../documents/calendar-days.js';
 import type { StatementBodyInput } from '../documents/documents.schemas.js';
+import { TreasuryService } from '../treasury/treasury.service.js';
 import { computeProjectPayments } from './payments.business.js';
 import type {
   CreatePaymentInput,
@@ -48,7 +49,24 @@ const PAYMENT_VOIDED = () =>
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly repo: PaymentsRepository) {}
+  constructor(
+    private readonly repo: PaymentsRepository,
+    private readonly treasury: TreasuryService,
+  ) {}
+
+  /** Con cuenta, el banco del abono es el de la cuenta. */
+  private async accountBank(
+    tenantId: string,
+    accountId: string,
+    bankId: string | null | undefined,
+    currentAccountId?: string | null,
+  ): Promise<string> {
+    const account = await this.treasury.companyAccount(tenantId, accountId, currentAccountId);
+    if (bankId && bankId !== account.bankId) {
+      throw validationError('Datos inválidos', [{ path: 'bankId', message: 'La cuenta no pertenece a ese banco' }]);
+    }
+    return account.bankId;
+  }
 
   async overview(tenantId: string, onlyUserId?: string): Promise<PaymentsOverviewResponse> {
     const projects = await this.repo.listProjects(tenantId, onlyUserId);
@@ -189,14 +207,17 @@ export class PaymentsService {
         { path: 'method', message: 'El método de pago es obligatorio' },
       ]);
     }
-    const bankId = normalizeBankId(input.bankId);
-    await this.assertBankValid(tenantId, bankId);
+    const bankAccountId = normalizeBankId(input.bankAccountId);
+    let bankId = normalizeBankId(input.bankId);
+    if (bankAccountId) bankId = await this.accountBank(tenantId, bankAccountId, bankId);
+    else await this.assertBankValid(tenantId, bankId);
     const created = await this.repo.addPayment(tenantId, projectId, userId, {
       amount: round2(input.amount),
-      method,
+      method: await this.treasury.resolveMethodName(tenantId, method, 'method'),
       date,
       reference: normalizeReference(input.reference),
       bankId,
+      bankAccountId,
     });
     if (!created) throw LEGACY_NOT_FOUND();
     return created;
@@ -234,13 +255,25 @@ export class PaymentsService {
       await this.assertBankValid(tenantId, normalized, normalized === existing.bankId);
       bankId = normalized;
     }
+    let bankAccountId = existing.bankAccountId;
+    if (input.bankAccountId !== undefined) {
+      bankAccountId = normalizeBankId(input.bankAccountId);
+      if (bankAccountId) {
+        const chosen = input.bankId !== undefined ? bankId : null;
+        bankId = await this.accountBank(tenantId, bankAccountId, chosen, existing.bankAccountId);
+      }
+    } else if (bankAccountId && bankId !== existing.bankId) {
+      // Cambió el banco: la cuenta anterior ya no corresponde.
+      bankAccountId = null;
+    }
 
     const updated = await this.repo.updatePayment(tenantId, projectId, paymentId, {
       amount: round2(amount),
-      method,
+      method: await this.treasury.resolveMethodName(tenantId, method, 'method', existing.method),
       date,
       reference,
       bankId,
+      bankAccountId,
     });
     if (!updated) throw PAYMENT_VOIDED();
     return updated;

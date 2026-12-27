@@ -22,6 +22,9 @@ const CITY_ID = '55555555-5555-4555-8555-555555555555';
 const SUPPLIER: Supplier = {
   id: SUPPLIER_ID,
   name: 'Ferretería Central',
+  tradeName: null,
+  preferredPaymentMethodId: null,
+  preferredPaymentMethodName: null,
   category: 'material',
   categoryId: null,
   categoryName: null,
@@ -87,6 +90,7 @@ function makeController(
   const service = new SuppliersService(
     repo as unknown as SuppliersRepository,
     categories as unknown as SupplierCategoriesService,
+    { assertMethodId: vi.fn() } as never,
   );
   return { repo, categories, controller: new SuppliersController(service) };
 }
@@ -296,5 +300,14 @@ describe('SuppliersController category and location', () => {
       departmentName: 'Antioquia',
       cityName: 'Medellín',
     });
+  });
+});
+
+describe('nombre comercial del proveedor', () => {
+  it('es opcional: omitido no cambia, vacío lo borra', () => {
+    expect(SaveSupplierBody.parse({ name: 'Acme' }).tradeName).toBeUndefined();
+    expect(SaveSupplierBody.parse({ name: 'Acme', tradeName: '  ' }).tradeName).toBeNull();
+    expect(SaveSupplierBody.parse({ name: 'Acme', tradeName: ' La Bodega ' }).tradeName).toBe('La Bodega');
+    expect(SaveSupplierBody.safeParse({ name: 'Acme', tradeName: 'x'.repeat(151) }).success).toBe(false);
   });
 });

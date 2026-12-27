@@ -33,7 +33,7 @@ describe('CostingRepository: guardia de presupuesto en la misma transacción', (
     const inserted: unknown[] = [];
     const query = vi.fn(async (sql: string, params: unknown[] = []) => {
       sqls.push(sql);
-      if (sql.includes('INSERT INTO project_expenses')) inserted.push(params.at(-1));
+      if (sql.includes('INSERT INTO project_expenses')) inserted.push(params[19]); // approval_status
       if (sql.includes('FOR UPDATE OF p')) return { rows: [{ approved }] };
       if (sql.includes('AS budget')) return { rows: [{ budget: 100, spent: 0 }] };
       return { rows: [] };

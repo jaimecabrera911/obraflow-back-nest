@@ -44,6 +44,8 @@ export const ExpenseBody = z.object({
   unitPrice: amount,
   taxPercentage: amount,
   receiptUrl: text,
+  attachmentUrls: z.array(z.string()).nullish(),
+  paymentMethod: z.string().nullish(),
   supplierId: optionalText,
   vendor: text,
   date: text,

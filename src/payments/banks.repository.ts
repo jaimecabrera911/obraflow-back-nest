@@ -75,6 +75,14 @@ export class BanksRepository {
     return Number(rows[0]?.count ?? 0);
   }
 
+  async accountCount(tenantId: string, bankId: string): Promise<number> {
+    const { rows } = await this.db.query<{ count: string }>(
+      'SELECT COUNT(*) AS count FROM bank_accounts WHERE tenant_id = $1 AND bank_id = $2',
+      [tenantId, bankId],
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
   async delete(tenantId: string, id: string): Promise<boolean> {
     const result = await this.db.query(
       'DELETE FROM banks WHERE id = $1 AND tenant_id = $2',

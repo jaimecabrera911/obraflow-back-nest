@@ -8,8 +8,19 @@ export const EXPENSE_CATEGORIES = [
   'subcontract',
 ] as const;
 
-/** Tope del comprobante: 2 MiB (maxExpenseReceiptBytes en Go). */
+/** Tope de una imagen: 2 MiB (maxExpenseReceiptBytes en Go). */
 export const EXPENSE_RECEIPT_MAX_BYTES = 2 << 20;
+/** Tope de un PDF: 10 MiB. */
+export const EXPENSE_PDF_MAX_BYTES = 10 << 20;
+/** Adjuntos adicionales al comprobante principal. */
+export const EXPENSE_MAX_ATTACHMENTS = 9;
+
+export interface ExpenseAttachment {
+  url: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+}
 
 export interface CostingChapter {
   id: string;
@@ -26,6 +37,10 @@ export interface CostingChapter {
 
 export interface Expense {
   approvalStatus: ExpenseApprovalStatus;
+  /** Motivo de la última aprobación o rechazo vigente. */
+  reviewReason: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
   id: string;
   projectId: string;
   chapterId: string | null;
@@ -40,6 +55,12 @@ export interface Expense {
   unitPrice: number;
   taxPercentage: number;
   receiptUrl: string;
+  /** null en gastos antiguos cuyo comprobante no es un archivo subido. */
+  receiptContentType: string | null;
+  /** Nombre del medio de pago usado, si se indicó. */
+  paymentMethod: string | null;
+  /** Solo los adicionales; el comprobante principal es receiptUrl. */
+  attachments: ExpenseAttachment[];
   /** Ausente cuando no hay proveedor del directorio. */
   supplierId?: string;
   vendor: string;
@@ -72,12 +93,14 @@ export interface ExpenseReceipt {
   projectId: string;
   url: string;
   contentType: string;
+  fileName: string;
   fileSize: number;
   createdAt: string;
 }
 
 export interface ExpenseReceiptFile {
   contentType: string;
+  fileName: string;
   data: Buffer;
 }
 
@@ -116,6 +139,12 @@ export interface CreateExpenseInput {
   unitPrice?: number;
   taxPercentage?: number;
   receiptUrl: string;
+  /** Entrada: omitido o null al editar = conservar. */
+  attachmentUrls?: string[] | null;
+  /** Calculado por el servicio a partir de attachmentUrls. */
+  attachmentIds?: string[];
+  /** Entrada: omitido al editar = conservar; vacío o null = sin medio. */
+  paymentMethod?: string | null;
   supplierId?: string | null;
   vendor: string;
   date: string;

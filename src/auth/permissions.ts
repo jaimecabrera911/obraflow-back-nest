@@ -187,6 +187,11 @@ export const PERMISSIONS_CATALOG = [
     description: 'Registrar, editar y anular abonos de clientes',
   },
   {
+    key: 'treasury.manage',
+    group: 'treasury',
+    description: 'Gestionar cuentas bancarias de la empresa y medios de pago',
+  },
+  {
     key: 'schedule.view',
     group: 'schedule',
     description: 'Ver cronograma de obra y comentar tareas',
@@ -249,7 +254,8 @@ export interface SystemRole {
 /** Los tres roles de sistema que se siembran en cada tenant. */
 export const SYSTEM_ROLES: readonly SystemRole[] = [
   { name: 'owner', permissions: allPermissionKeys() },
-  { name: 'admin', permissions: allPermissionKeys() },
+  // La tesorería queda por defecto solo en el propietario.
+  { name: 'admin', permissions: allPermissionKeys().filter((key) => key !== 'treasury.manage') },
   {
     name: 'member',
     permissions: [

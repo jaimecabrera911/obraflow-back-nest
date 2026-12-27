@@ -1,11 +1,13 @@
-import { projectClosedError } from '../projects/project-open.js';
+import { assertCanRegister } from '../projects/project-open.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { isUniqueViolation } from '../common/http/helpers.js';
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
+import { TreasuryService } from '../treasury/treasury.service.js';
 import { CostingRepository } from './costing.repository.js';
 import {
   EXPENSE_CATEGORIES,
+  EXPENSE_MAX_ATTACHMENTS,
   type ChangeOrder,
   type ChangeOrderSignature,
   type CostingChapter,
@@ -37,6 +39,9 @@ const RECEIPT_URL = new RegExp(
   `^(?:/api/v1)?/crm/projects/(${UUID_PART})/expense-receipts/(${UUID_PART})/file$`,
 );
 
+/** Id del archivo al que apunta una url de comprobante; null si no tiene esa forma. */
+const receiptIdOf = (url: string): string | null => RECEIPT_URL.exec(url)?.[2]?.toLowerCase() ?? null;
+
 const asRecord = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 const normalizeName = (v: unknown): string =>
@@ -61,7 +66,19 @@ export class CostingService {
   constructor(
     private readonly repo: CostingRepository,
     private readonly notifications: NotificationsService,
+    private readonly treasury: TreasuryService,
   ) {}
+
+  /** undefined = conservar el actual; vacío o null = sin medio. */
+  private async expensePaymentMethod(
+    tenantId: string,
+    raw: string | null | undefined,
+    current: string | null = null,
+  ): Promise<string | null> {
+    if (raw === undefined) return current;
+    if (raw === null || raw.trim() === '') return null;
+    return this.treasury.resolveMethodName(tenantId, raw, 'paymentMethod', current);
+  }
 
   async getProjectCosting(
     tenantId: string,
@@ -179,20 +196,25 @@ export class CostingService {
     projectId: string,
     userId: string,
     input: CreateExpenseInput,
-    allowClosed = true,
+    isManager = false,
+    /** Sin costing.manage: solo adjunta archivos que subió. */
+    ownFilesOnly = false,
   ): Promise<Expense> {
     const requestId = input.clientRequestId ?? null;
     // Un reintento devuelve el gasto ya creado, aunque el estado de la obra haya cambiado desde entonces.
     const previous = requestId ? await this.previousExpense(tenantId, projectId, requestId) : null;
     if (previous) return previous;
     // Después del reintento: un gasto ya creado se devuelve aunque la obra se haya entregado.
-    if (!allowClosed && (await this.repo.isProjectCompleted(tenantId, projectId))) throw projectClosedError();
+    assertCanRegister(await this.repo.findProjectStatus(tenantId, projectId), 'expense', isManager);
     const normalized = await this.normalizeExpenseInput(
       tenantId,
       projectId,
       input,
     );
-    await this.assertStoredReceipt(tenantId, projectId, normalized.receiptUrl);
+    const owner = ownFilesOnly ? userId : undefined;
+    const mainId = await this.assertStoredReceipt(tenantId, projectId, normalized.receiptUrl, owner);
+    normalized.attachmentIds = await this.resolveAttachments(tenantId, projectId, input.attachmentUrls ?? [], mainId, [], owner);
+    normalized.paymentMethod = await this.expensePaymentMethod(tenantId, input.paymentMethod);
     try {
       const created = await this.repo.createExpense(tenantId, projectId, userId, { ...normalized, clientRequestId: requestId });
       if (created.approvalStatus === 'pending') await this.notifyPendingExpense(tenantId, projectId);
@@ -218,31 +240,54 @@ export class CostingService {
     projectId: string,
     expenseId: string,
     input: CreateExpenseInput,
+    editor: { userId: string; ownerOnly: boolean; isProjectManager: boolean },
   ): Promise<Expense> {
+    const current = await this.repo.findExpenseOwner(tenantId, projectId, expenseId);
+    // El gasto ajeno se responde como inexistente, igual que en los comentarios.
+    if (!current || (editor.ownerOnly && current.createdBy !== editor.userId)) {
+      throw apiError(404, 'NOT_FOUND', 'Gasto no encontrado');
+    }
+    if (editor.ownerOnly && current.approvalStatus === 'approved') throw this.notEditable();
+    assertCanRegister(
+      await this.repo.findProjectStatus(tenantId, projectId),
+      'expense',
+      editor.ownerOnly ? editor.isProjectManager : true,
+    );
     const normalized = await this.normalizeExpenseInput(
       tenantId,
       projectId,
       input,
     );
-    const currentReceipt = await this.repo.findExpenseReceiptUrl(tenantId, projectId, expenseId);
-    if (currentReceipt === null) {
+    const files = await this.repo.findExpenseFiles(tenantId, projectId, expenseId);
+    if (files === null) {
       throw apiError(404, 'NOT_FOUND', 'Gasto no encontrado');
     }
+    const owner = editor.ownerOnly ? editor.userId : undefined;
     // Un comprobante que no cambia se conserva: hay gastos antiguos con referencias previas a la validación.
-    if (normalized.receiptUrl !== currentReceipt) {
-      await this.assertStoredReceipt(tenantId, projectId, normalized.receiptUrl);
-    }
-    const previousStatus = await this.repo.findExpenseStatus(tenantId, projectId, expenseId);
-    const updated = await this.repo.updateExpense(
-      tenantId,
-      projectId,
-      expenseId,
-      normalized,
-    );
+    const mainId =
+      normalized.receiptUrl === files.receiptUrl
+        ? receiptIdOf(normalized.receiptUrl)
+        : await this.assertStoredReceipt(
+            tenantId,
+            projectId,
+            normalized.receiptUrl,
+            // El que ya estaba como adjunto puede pasar a ser el principal.
+            files.attachmentIds.includes(receiptIdOf(normalized.receiptUrl) ?? '') ? undefined : owner,
+          );
+    normalized.attachmentIds = input.attachmentUrls
+      ? await this.resolveAttachments(tenantId, projectId, input.attachmentUrls, mainId, files.attachmentIds, owner)
+      : files.attachmentIds.filter((id) => id !== mainId);
+    normalized.paymentMethod = await this.expensePaymentMethod(tenantId, input.paymentMethod, files.paymentMethod);
+    const updated = await this.repo.updateExpense(tenantId, projectId, expenseId, normalized, {
+      userId: editor.userId,
+      ownerOnly: editor.ownerOnly,
+    });
     if (!updated) {
+      // Aprobado o eliminado mientras se editaba.
+      if (editor.ownerOnly && (await this.repo.findExpenseOwner(tenantId, projectId, expenseId))) throw this.notEditable();
       throw apiError(404, 'NOT_FOUND', 'Gasto no encontrado');
     }
-    if (updated.approvalStatus === 'pending' && previousStatus !== 'pending') {
+    if (updated.approvalStatus === 'pending' && current.approvalStatus !== 'pending') {
       await this.notifyPendingExpense(tenantId, projectId);
     }
     return updated;
@@ -269,6 +314,7 @@ export class CostingService {
     userId: string,
     contentType: string,
     data: Buffer,
+    fileName: string,
   ): Promise<ExpenseReceipt> {
     await this.assertProjectExists(tenantId, projectId);
     return this.repo.createExpenseReceipt(
@@ -277,6 +323,7 @@ export class CostingService {
       userId,
       contentType,
       data,
+      fileName,
     );
   }
 
@@ -381,13 +428,38 @@ export class CostingService {
     expenseId: string,
     status: 'approved' | 'rejected',
     userId: string,
+    rawReason?: string,
   ): Promise<Expense> {
-    const reviewed = await this.repo.reviewExpense(tenantId, projectId, expenseId, status, userId);
-    if (reviewed) return reviewed;
-    if ((await this.repo.findExpenseStatus(tenantId, projectId, expenseId)) === null) {
-      throw apiError(404, 'NOT_FOUND', 'Gasto no encontrado');
+    const reason = rawReason?.trim() || null;
+    if (status === 'rejected' && !reason) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Datos inválidos', [
+        { path: 'reason', message: 'El motivo del rechazo es obligatorio' },
+      ]);
     }
-    throw apiError(409, 'EXPENSE_NOT_PENDING', 'El gasto no está pendiente de aprobación');
+    const current = await this.repo.findExpenseOwner(tenantId, projectId, expenseId);
+    if (!current) throw apiError(404, 'NOT_FOUND', 'Gasto no encontrado');
+    // Solo una obra liquidada impide revisar.
+    assertCanRegister(await this.repo.findProjectStatus(tenantId, projectId), 'expense', true);
+    const reviewed = await this.repo.reviewExpense(tenantId, projectId, expenseId, status, userId, reason);
+    if (!reviewed) throw apiError(404, 'NOT_FOUND', 'Gasto no encontrado');
+    if (current.createdBy && current.createdBy !== userId) {
+      const projectName = await this.repo.findProjectName(tenantId, projectId);
+      const rejected = status === 'rejected';
+      await this.notifications.notifyUsers(tenantId, [current.createdBy], {
+        type: rejected ? 'expense_rejected' : 'expense_approved',
+        title: rejected ? 'Gasto rechazado' : 'Gasto aprobado',
+        // Sin el motivo: es texto libre y podría llevar importes; se lee en el gasto.
+        body: `Tu gasto "${current.concept}" de la obra ${projectName} fue ${rejected ? 'rechazado' : 'aprobado'}.`,
+        entityType: 'expense',
+        entityId: expenseId,
+        projectId,
+      });
+    }
+    return reviewed;
+  }
+
+  private notEditable(): ApiError {
+    return apiError(409, 'EXPENSE_NOT_EDITABLE', 'El gasto ya fue aprobado y no puedes modificarlo');
   }
 
   async requestChangeOrder(
@@ -441,25 +513,58 @@ export class CostingService {
     });
   }
 
-  /** RN-003: la referencia debe apuntar a un comprobante subido a esta obra y empresa. */
+  /**
+   * RN-003: la referencia debe apuntar a un archivo subido a esta obra y empresa; con `ownedBy`, además
+   * suyo. Devuelve el id del archivo.
+   */
   private async assertStoredReceipt(
     tenantId: string,
     projectId: string,
     receiptUrl: string,
-  ): Promise<void> {
+    ownedBy?: string,
+  ): Promise<string> {
     const match = RECEIPT_URL.exec(receiptUrl);
     if (
       match &&
       match[1].toLowerCase() === projectId.toLowerCase() &&
-      (await this.repo.expenseReceiptExists(tenantId, projectId, match[2]))
+      (await this.repo.expenseReceiptExists(tenantId, projectId, match[2])) &&
+      // El ajeno se responde como inexistente para no confirmar que existe.
+      (!ownedBy || (await this.repo.isOwnReceipt(tenantId, projectId, match[2], ownedBy)))
     ) {
-      return;
+      return match[2].toLowerCase();
     }
     throw apiError(
       400,
       'RECEIPT_NOT_FOUND',
       'El comprobante adjunto no existe; vuelve a subir la fotografía (RN-003)',
     );
+  }
+
+  /** Ids de los adjuntos, sin repetidos ni el principal. Los que ya estaban en el gasto no se revalidan. */
+  private async resolveAttachments(
+    tenantId: string,
+    projectId: string,
+    urls: string[],
+    mainId: string | null,
+    current: string[],
+    ownedBy?: string,
+  ): Promise<string[]> {
+    if (urls.length > EXPENSE_MAX_ATTACHMENTS) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Datos inválidos', [
+        { path: 'attachmentUrls', message: `Máximo ${EXPENSE_MAX_ATTACHMENTS} adjuntos adicionales` },
+      ]);
+    }
+    const ids = new Set<string>();
+    for (const url of urls) {
+      const known = receiptIdOf(url.trim());
+      ids.add(
+        known && current.includes(known)
+          ? known
+          : await this.assertStoredReceipt(tenantId, projectId, url.trim(), ownedBy),
+      );
+    }
+    if (mainId) ids.delete(mainId);
+    return [...ids];
   }
 
   /**

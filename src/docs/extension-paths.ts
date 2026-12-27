@@ -47,6 +47,12 @@ function open(tag: string, summary: string, desc: string, params: M[], request: 
 }
 
 const exExpense: M = {
+  paymentMethod: 'Efectivo',
+  receiptContentType: 'image/jpeg',
+  attachments: [{ url: `/crm/projects/${ID}/expense-receipts/${ID}/file`, fileName: 'remision.pdf', contentType: 'application/pdf', size: 120000 }],
+  reviewReason: null,
+  reviewedByName: null,
+  reviewedAt: null,
   id: ID,
   projectId: ID,
   chapterId: null,
@@ -135,7 +141,15 @@ const expenseProps: M = {
   concept: strProp('Concepto', 'Cemento'),
   category: strProp('Categoría', 'material', { enum: ['material', 'labor', 'equipment', 'subcontract'] }),
   amount: num('Monto', 250000),
-  receiptUrl: strProp('Comprobante subido a la obra (RN-003)', exExpense.receiptUrl as string),
+  receiptUrl: strProp('Comprobante principal subido a la obra, imagen o PDF (RN-003)', exExpense.receiptUrl as string),
+  paymentMethod: strProp('Nombre de un medio de pago activo. PUT: omitido conserva, vacío o null borra', 'Efectivo', { nullable: true }),
+  attachmentUrls: {
+    type: 'array',
+    maxItems: 9,
+    items: { type: 'string' },
+    description: 'Adjuntos adicionales subidos con expense-receipts. PUT: omitido conserva, [] borra. Sin costing.manage solo archivos propios.',
+    example: [],
+  },
   vendor: strProp('Proveedor', 'Ferretería'),
   date: strProp('Fecha', '2026-12-26', { format: 'date' }),
   clientRequestId: strProp('Idempotencia: repetir el POST devuelve el gasto ya creado', ID, {
@@ -336,12 +350,28 @@ function costingPaths(): M {
   const required = ['concept', 'category', 'amount', 'receiptUrl'];
   const orderNotFound = notFound('Orden de cambio no encontrada');
   const notPending = conflict('CHANGE_ORDER_NOT_PENDING', 'La orden de cambio ya fue aprobada o rechazada');
-  const review = (summary: string, status: string): M =>
-    secured(tag, summary, 'costing.manage. Solo gastos pendientes.', expense, null, {
-      '200': resp('Gasto revisado', { ...exExpense, approvalStatus: status }),
-      '404': notFound('Gasto no encontrado'),
-      '409': conflict('EXPENSE_NOT_PENDING', 'El gasto no está pendiente de aprobación'),
-    });
+  const review = (summary: string, status: string, required: string[]): M =>
+    secured(
+      tag,
+      summary,
+      'costing.manage. Desde cualquier estado. reason obligatorio al rechazar. Obra liquidada: 409 PROJECT_CLOSED. Avisa a quien registró el gasto.',
+      expense,
+      body({ reason: strProp('Motivo (máximo 1000)', 'Falta el detalle en la factura') }, required),
+      {
+        '200': resp('Gasto revisado', {
+          ...exExpense,
+          approvalStatus: status,
+          reviewReason: 'Falta el detalle en la factura',
+          reviewedByName: 'Ana',
+          reviewedAt: AT,
+        }),
+        '404': notFound('Gasto no encontrado'),
+        '409': conflict('PROJECT_CLOSED', 'La obra está en estado "Liquidado"; no admite gastos.'),
+      },
+    );
+  const comment = { body: strProp('HTML del comentario', '<p>Revisa la factura</p>') };
+  const exComment = { id: ID, authorId: ID, authorName: 'Ana', body: '<p>Revisa la factura</p>', createdAt: AT, updatedAt: AT, edited: false };
+  const commentAccess = 'costing.view y acceso a la obra. Sin costing.manage solo en gastos propios (si no, 404).';
 
   return {
     '/crm/projects/{id}/costing': {
@@ -376,13 +406,31 @@ function costingPaths(): M {
       ),
     },
     '/crm/projects/{id}/expenses/{expenseId}': {
-      put: secured(tag, 'Edita un gasto', 'costing.manage. Vuelve a evaluar approvalStatus.', expense, body(expenseProps, required), {
-        '200': resp('Gasto actualizado', exExpense),
-        '404': notFound('Gasto no encontrado'),
+      put: secured(
+        tag,
+        'Edita un gasto',
+        'costing.manage edita cualquiera. Con solo costing.view, el propio en pending o rejected, y queda pending. Editar un rechazado siempre lo deja pending.',
+        expense,
+        body(expenseProps, required),
+        {
+          '200': resp('Gasto actualizado', exExpense),
+          '404': notFound('Gasto no encontrado'),
+          '409': conflict('EXPENSE_NOT_EDITABLE', 'El gasto ya fue aprobado y no puedes modificarlo'),
+        },
+      ),
+    },
+    '/crm/projects/{id}/expenses/{expenseId}/approve': { post: review('Aprueba un gasto', 'approved', []) },
+    '/crm/projects/{id}/expenses/{expenseId}/reject': { post: review('Rechaza un gasto', 'rejected', ['reason']) },
+    '/crm/projects/{projectId}/expenses/{expenseId}/comments': {
+      get: secured(tag, 'Comentarios de un gasto', commentAccess, [uuid('projectId', 'ID del proyecto'), expense[1]], null, {
+        '200': resp('Comentarios', { items: [exComment] }),
+        '404': notFound('El gasto no existe'),
+      }),
+      post: secured(tag, 'Comenta un gasto', commentAccess + ' Editar y eliminar: PATCH/DELETE /comments/{id} (solo el autor).', [uuid('projectId', 'ID del proyecto'), expense[1]], body(comment, ['body']), {
+        '201': resp('Comentario creado', exComment),
+        '404': notFound('El gasto no existe'),
       }),
     },
-    '/crm/projects/{id}/expenses/{expenseId}/approve': { post: review('Aprueba un gasto pendiente', 'approved') },
-    '/crm/projects/{id}/expenses/{expenseId}/reject': { post: review('Rechaza un gasto pendiente', 'rejected') },
     '/crm/projects/{id}/change-orders/request': {
       post: secured(
         tag,
@@ -434,6 +482,84 @@ function costingPaths(): M {
   };
 }
 
+function treasuryPaths(): M {
+  const tag = 'Tesorería';
+  const id = (name: string, label: string) => uuid(name, label);
+  const method = { id: ID, name: 'Transferencia', requiresBank: true, isActive: true, sortOrder: 1 };
+  const account = {
+    id: ID,
+    bankId: ID,
+    bankName: 'Bancolombia',
+    accountType: 'savings',
+    accountNumber: '123-456',
+    isActive: true,
+    supplierId: null,
+    createdAt: AT,
+    updatedAt: AT,
+  };
+  const methodProps = {
+    name: strProp('Nombre (1 a 60)', 'Transferencia'),
+    requiresBank: { type: 'boolean', example: true },
+    isActive: { type: 'boolean', example: true },
+    sortOrder: num('Orden', 1),
+  };
+  const accountProps = {
+    bankId: strProp('Banco del catálogo', ID),
+    accountType: strProp('Tipo', 'savings', { enum: ['savings', 'checking'] }),
+    accountNumber: strProp('Dígitos, espacios y guiones (máximo 40)', '123-456'),
+    isActive: { type: 'boolean', example: true },
+  };
+  const crud = (base: string, owner: M[], access: string): M => ({
+    [base]: {
+      get: secured(tag, 'Lista cuentas', access, owner, null, { '200': resp('Cuentas', { data: [account] }) }),
+      post: secured(tag, 'Crea una cuenta', access, owner, body(accountProps, ['bankId', 'accountType', 'accountNumber']), {
+        '201': resp('Cuenta creada', account),
+        '409': conflict('CONFLICT', 'Esa cuenta ya está registrada en ese banco'),
+      }),
+    },
+    [`${base}/{accountId}`]: {
+      patch: secured(tag, 'Edita o desactiva una cuenta', access, [...owner, id('accountId', 'ID de la cuenta')], body(accountProps, []), {
+        '200': resp('Cuenta actualizada', account),
+        '404': notFound('La cuenta no existe'),
+      }),
+      delete: secured(tag, 'Elimina una cuenta sin uso', access, [...owner, id('accountId', 'ID de la cuenta')], null, {
+        '204': resp('Eliminada', null),
+        '409': conflict('CONFLICT', 'La cuenta tiene abonos asociados; desactívela en lugar de eliminarla'),
+      }),
+    },
+  });
+  const supplierCrud = crud('/suppliers/{id}/bank-accounts', [id('id', 'ID del proveedor')], 'suppliers.manage.');
+  const companyCrud = crud('/bank-accounts', [], 'treasury.manage; la lectura también con payments.view.');
+  return {
+    '/payment-methods': {
+      get: secured(
+        tag,
+        'Medios de pago',
+        'payments.view, payments.manage, costing.view, suppliers.manage o treasury.manage. Sin treasury.manage solo los activos.',
+        [],
+        null,
+        { '200': resp('Medios', { data: [method] }) },
+      ),
+      post: secured(tag, 'Crea un medio de pago', 'treasury.manage.', [], body(methodProps, ['name']), {
+        '201': resp('Medio creado', method),
+        '409': conflict('CONFLICT', 'Ya existe un medio de pago con ese nombre'),
+      }),
+    },
+    '/payment-methods/{id}': {
+      patch: secured(tag, 'Edita o desactiva un medio', 'treasury.manage.', [id('id', 'ID del medio')], body(methodProps, []), {
+        '200': resp('Medio actualizado', method),
+        '404': notFound('El medio de pago no existe'),
+      }),
+      delete: secured(tag, 'Elimina un medio sin uso', 'treasury.manage.', [id('id', 'ID del medio')], null, {
+        '204': resp('Eliminado', null),
+        '409': conflict('CONFLICT', 'El medio de pago ya se usó; desactívelo en lugar de eliminarlo'),
+      }),
+    },
+    ...companyCrud,
+    ...supplierCrud,
+  };
+}
+
 function inboxAndCloseoutPaths(): M {
   const project = [uuid('id', 'ID del proyecto')];
   const tag = 'Notificaciones';
@@ -442,7 +568,7 @@ function inboxAndCloseoutPaths(): M {
       get: secured(
         tag,
         'Mis notificaciones',
-        'Las 100 más recientes; unread cuenta todas. Las reciben los miembros con budgets.margins.view. Tipos: proposal_opened, proposal_signed, proposal_changes_requested, change_order_signed, change_order_rejected, change_order_requested, expense_pending, project_assigned (a cada persona recién agregada al equipo).',
+        'Las 100 más recientes; unread cuenta todas. Las reciben los miembros con budgets.margins.view. Tipos: proposal_opened, proposal_signed, proposal_changes_requested, change_order_signed, change_order_rejected, change_order_requested, expense_pending, project_assigned (a cada persona recién agregada al equipo), expense_approved, expense_rejected (a quien registró el gasto), expense_comment (a quien lo registró o, si comenta esa persona, a los revisores). Los tres últimos usan entityType expense, entityId = gasto y projectId.',
         [],
         null,
         {
@@ -481,7 +607,7 @@ function inboxAndCloseoutPaths(): M {
       post: secured(
         'Cierre de obra',
         'Entrega y cierra la obra',
-        'projects.manage. La obra queda completed. Responde 409 CLOSEOUT_PENDING (órdenes draft o pending_signature, o gastos pending) o ALREADY_CLOSED.',
+        'projects.manage. Exige estado review (si no, INVALID_TRANSITION). La obra queda completed. Responde 409 CLOSEOUT_PENDING (órdenes draft o pending_signature, o gastos pending) o ALREADY_CLOSED.',
         project,
         body(
           {
@@ -502,6 +628,42 @@ function inboxAndCloseoutPaths(): M {
   };
 }
 
+function lifecyclePaths(): M {
+  const project = [uuid('id', 'ID del proyecto')];
+  const statuses = ['study', 'approved', 'planning', 'active', 'paused', 'review', 'completed', 'liquidated', 'cancelled'];
+  const tag = 'Ciclo de vida de obra';
+  return {
+    '/crm/projects/{id}/status': {
+      post: secured(
+        tag,
+        'Cambia el estado de la obra',
+        'projects.manage. Transiciones: study→approved|cancelled; approved→planning|cancelled; planning→active|cancelled; active→paused|review|cancelled; paused→active|cancelled; review→active|cancelled (completed solo con el acta de entrega); completed→liquidated (sin pendientes ni saldo). PATCH de la obra ya no cambia el estado (409 STATUS_CHANGE_NOT_ALLOWED).',
+        project,
+        body(
+          { status: strProp('Estado destino', 'planning', { enum: statuses }), note: strProp('Hito o documento (1 a 1000)', 'Contrato 012') },
+          ['status', 'note'],
+        ),
+        {
+          '200': resp('Obra actualizada', { id: ID, status: 'planning' }),
+          '404': notFound('El proyecto no existe'),
+          '409': resp(
+            'INVALID_TRANSITION, CLOSEOUT_REQUIRED o LIQUIDATION_PENDING',
+            errEx(409, 'INVALID_TRANSITION', 'No se puede pasar de "En estudio / Licitación" a "En ejecución".'),
+          ),
+        },
+      ),
+    },
+    '/crm/projects/{id}/status-history': {
+      get: secured(tag, 'Historial de estados', 'projects.view. Más reciente primero.', project, null, {
+        '200': resp('Historial', {
+          items: [{ id: ID, from: 'approved', to: 'planning', note: 'Contrato 012', userId: ID, userName: 'Ana', createdAt: AT }],
+        }),
+        '404': notFound('El proyecto no existe'),
+      }),
+    },
+  };
+}
+
 export function extensionPaths(): M {
-  return { ...portalPaths(), ...quoteAndTemplatePaths(), ...costingPaths(), ...inboxAndCloseoutPaths() };
+  return { ...portalPaths(), ...quoteAndTemplatePaths(), ...costingPaths(), ...treasuryPaths(), ...inboxAndCloseoutPaths(), ...lifecyclePaths() };
 }

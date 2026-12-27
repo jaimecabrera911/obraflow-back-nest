@@ -69,6 +69,9 @@ export class BanksService {
         'El banco tiene abonos asociados; desactívelo en lugar de eliminarlo',
       );
     }
+    if ((await this.repo.accountCount(tenantId, id)) > 0) {
+      throw new ApiError(409, 'CONFLICT', 'El banco tiene cuentas registradas; desactívelo en lugar de eliminarlo');
+    }
     if (!(await this.repo.delete(tenantId, id))) throw notFound();
   }
 }

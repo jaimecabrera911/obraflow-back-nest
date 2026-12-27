@@ -10,10 +10,13 @@ const RECEIPT = `/crm/projects/${PROJECT}/expense-receipts/${RECEIPT_ID}/file`;
 
 const SIGNATURE = { signerName: 'Ana', signerIdNumber: '123', signaturePng: 'data:image/png;base64,AA', ip: '1', userAgent: 'x' };
 
+const EDITOR = { userId: 'u1', ownerOnly: false, isProjectManager: false };
+
 /** Repositorio simulado con vi.fn(): equivale al fakeCostingRepo de Go. */
 function makeService(overrides: Partial<Record<string, unknown>> = {}) {
   const repo = {
     projectExists: vi.fn().mockResolvedValue(true),
+    findProjectStatus: vi.fn().mockResolvedValue('active'),
     chapterExists: vi.fn().mockResolvedValue(false),
     findBudgetItemChapterName: vi.fn().mockResolvedValue(null),
     findCostingChapterIdByName: vi.fn().mockResolvedValue(null),
@@ -23,7 +26,7 @@ function makeService(overrides: Partial<Record<string, unknown>> = {}) {
     createChapter: vi.fn(),
     createExpense: vi.fn(),
     findExpenseByClientRequest: vi.fn().mockResolvedValue(null),
-    findExpenseStatus: vi.fn().mockResolvedValue('approved'),
+    findExpenseOwner: vi.fn().mockResolvedValue({ createdBy: 'u1', approvalStatus: 'approved', concept: 'Cemento' }),
     findProjectName: vi.fn().mockResolvedValue('Cocina'),
     updateExpense: vi.fn(),
     deleteExpense: vi.fn().mockResolvedValue(true),
@@ -36,12 +39,15 @@ function makeService(overrides: Partial<Record<string, unknown>> = {}) {
     updateChangeOrderStatus: vi.fn(),
     changeOrderExists: vi.fn().mockResolvedValue(false),
     expenseReceiptExists: vi.fn().mockResolvedValue(true),
-    findExpenseReceiptUrl: vi.fn().mockResolvedValue(RECEIPT),
+    findExpenseFiles: vi.fn().mockResolvedValue({ receiptUrl: RECEIPT, attachmentIds: [] }),
+    isOwnReceipt: vi.fn().mockResolvedValue(true),
     findApprovedBudgetChapters: vi.fn().mockResolvedValue(null),
     ...overrides,
   };
-  const service = new CostingService(repo as unknown as CostingRepository, { notify: vi.fn() } as never);
-  return { repo, service };
+  const treasury = { resolveMethodName: vi.fn(async (_t: string, name: string) => name.trim()), assertMethodId: vi.fn(), companyAccount: vi.fn() };
+  const notifications = { notify: vi.fn(), notifyUsers: vi.fn() };
+  const service = new CostingService(repo as unknown as CostingRepository, notifications as never, treasury as never);
+  return { repo, service, notifications };
 }
 
 function chapter(partial: Partial<CostingChapter>): CostingChapter {
@@ -63,6 +69,9 @@ function chapter(partial: Partial<CostingChapter>): CostingChapter {
 function expense(partial: Partial<Expense>): Expense {
   return {
     approvalStatus: 'approved',
+    reviewReason: null,
+    reviewedByName: null,
+    reviewedAt: null,
     id: 'e1',
     projectId: 'p1',
     chapterId: null,
@@ -75,6 +84,9 @@ function expense(partial: Partial<Expense>): Expense {
     unitPrice: 0,
     taxPercentage: 0,
     receiptUrl: 'data:image/jpeg;base64,abc',
+    receiptContentType: null,
+    attachments: [],
+    paymentMethod: null,
     vendor: 'Proveedor Local',
     date: '2026-12-10',
     createdAt: '2026-12-10T09:00:00Z',
@@ -373,7 +385,7 @@ describe('CostingService', () => {
       concept: 'Cemento corregido',
       amount: 60000,
       chapterId: CHAPTER_ID,
-    });
+    }, EDITOR);
 
     expect(res.id).toBe('exp-1');
     expect(res.concept).toBe('Cemento corregido');
@@ -387,7 +399,7 @@ describe('CostingService', () => {
       service.updateExpense('t1', PROJECT, 'exp-1', {
         ...EXPENSE_INPUT,
         receiptUrl: '',
-      }),
+      }, EDITOR),
       400,
       'RECEIPT_REQUIRED',
     );
@@ -400,7 +412,7 @@ describe('CostingService', () => {
     });
 
     await expectApiError(
-      service.updateExpense('t1', PROJECT, 'exp-x', EXPENSE_INPUT),
+      service.updateExpense('t1', PROJECT, 'exp-x', EXPENSE_INPUT, EDITOR),
       404,
       'NOT_FOUND',
       'Gasto no encontrado',
@@ -447,8 +459,7 @@ describe('CostingService', () => {
       'p1',
       'u1',
       'image/jpeg',
-      Buffer.from('jpeg-bytes'),
-    );
+      Buffer.from('jpeg-bytes'), 'factura.jpg');
 
     expect(res.url).toBe('/crm/projects/p1/expense-receipts/receipt-1/file');
     expect(res.fileSize).toBe('jpeg-bytes'.length);
@@ -458,6 +469,7 @@ describe('CostingService', () => {
       'u1',
       'image/jpeg',
       expect.any(Buffer),
+      'factura.jpg',
     );
   });
 
@@ -472,8 +484,7 @@ describe('CostingService', () => {
         'p1',
         'u1',
         'image/jpeg',
-        Buffer.from('jpeg-bytes'),
-      ),
+        Buffer.from('jpeg-bytes'), 'factura.jpg'),
       404,
       'NOT_FOUND',
       'Proyecto no encontrado',
@@ -621,21 +632,21 @@ describe('CostingService: comprobante real, costo base bloqueado y estado de la 
   it('rechaza un comprobante que no existe en la empresa, al crear y al cambiarlo', async () => {
     const { repo, service } = makeService({
       expenseReceiptExists: vi.fn().mockResolvedValue(false),
-      findExpenseReceiptUrl: vi.fn().mockResolvedValue('file:///antiguo.jpg'),
+      findExpenseFiles: vi.fn().mockResolvedValue({ receiptUrl: 'file:///antiguo.jpg', attachmentIds: [] }),
     });
     await expectApiError(service.createExpense('t1', PROJECT, 'u1', EXPENSE_INPUT), 400, 'RECEIPT_NOT_FOUND');
-    await expectApiError(service.updateExpense('t1', PROJECT, 'e1', EXPENSE_INPUT), 400, 'RECEIPT_NOT_FOUND');
+    await expectApiError(service.updateExpense('t1', PROJECT, 'e1', EXPENSE_INPUT, EDITOR), 400, 'RECEIPT_NOT_FOUND');
     expect(repo.expenseReceiptExists).toHaveBeenCalledWith('t1', PROJECT, RECEIPT_ID);
     expect(repo.updateExpense).not.toHaveBeenCalled();
   });
 
   it('al editar conserva una referencia antigua que no cambia', async () => {
     const { service } = makeService({
-      findExpenseReceiptUrl: vi.fn().mockResolvedValue('file:///antiguo.jpg'),
+      findExpenseFiles: vi.fn().mockResolvedValue({ receiptUrl: 'file:///antiguo.jpg', attachmentIds: [] }),
       updateExpense: vi.fn().mockResolvedValue(expense({})),
     });
     await expect(
-      service.updateExpense('t1', PROJECT, 'e1', { ...EXPENSE_INPUT, receiptUrl: 'file:///antiguo.jpg' }),
+      service.updateExpense('t1', PROJECT, 'e1', { ...EXPENSE_INPUT, receiptUrl: 'file:///antiguo.jpg' }, EDITOR),
     ).resolves.toBeDefined();
   });
 
@@ -704,13 +715,6 @@ describe('CostingService: aprobaciones y solicitudes', () => {
     expect((await service.getProjectCosting('t1', 'p1')).summary).toMatchObject({ totalSpent: 10, pendingSpent: 20 });
   });
 
-  it('solo se revisa un gasto pendiente', async () => {
-    const { service } = makeService({ reviewExpense: vi.fn().mockResolvedValue(null) });
-    await expect(service.reviewExpense('t1', 'p1', 'e1', 'approved', 'u1')).rejects.toMatchObject({
-      code: 'EXPENSE_NOT_PENDING',
-    });
-  });
-
   it('cotizar una orden ya resuelta es 409', async () => {
     const { service } = makeService({
       quoteChangeOrder: vi.fn().mockResolvedValue(null),
@@ -733,10 +737,160 @@ describe('CostingService: aprobaciones y solicitudes', () => {
 
   it('obra entregada: 409 al registrar un gasto, y el comprobante ajeno es 404', async () => {
     const { service } = makeService({
-      isProjectCompleted: vi.fn().mockResolvedValue(true),
+      findProjectStatus: vi.fn().mockResolvedValue('completed'),
       isOwnReceipt: vi.fn().mockResolvedValue(false),
     });
-    await expect(service.createExpense('t1', 'p1', 'u1', {} as never, false)).rejects.toMatchObject({ code: 'PROJECT_CLOSED' });
+    await expect(service.createExpense('t1', 'p1', 'u1', {} as never)).rejects.toMatchObject({ code: 'PROJECT_CLOSED' });
     await expect(service.getExpenseReceiptFile('t1', 'p1', 'r1', 'u1')).rejects.toMatchObject({ status: 404 });
+  });
+
+  const owner = (createdBy: string, approvalStatus: string) =>
+    vi.fn().mockResolvedValue({ createdBy, approvalStatus, concept: 'Cemento' });
+  const CREATOR = { userId: 'u1', ownerOnly: true, isProjectManager: false };
+
+  it('rechazar exige motivo', async () => {
+    const reviewExpense = vi.fn();
+    const { service } = makeService({ reviewExpense });
+    await expect(service.reviewExpense('t1', 'p1', 'e1', 'rejected', 'u2', '  ')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(reviewExpense).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rejected', 'approved', undefined, 'expense_approved'],
+    ['approved', 'rejected', ' Sin soporte ', 'expense_rejected'],
+  ] as const)('de %s pasa a %s y avisa a quien lo registró', async (from, to, reason, type) => {
+    const reviewExpense = vi.fn().mockResolvedValue(expense({ approvalStatus: to }));
+    const { service, notifications } = makeService({ reviewExpense, findExpenseOwner: owner('u1', from) });
+    await service.reviewExpense('t1', 'p1', 'e1', to, 'u2', reason);
+    expect(reviewExpense).toHaveBeenCalledWith('t1', 'p1', 'e1', to, 'u2', reason ? 'Sin soporte' : null);
+    expect(notifications.notifyUsers).toHaveBeenCalledWith(
+      't1',
+      ['u1'],
+      expect.objectContaining({ type, entityType: 'expense', entityId: 'e1', projectId: 'p1' }),
+    );
+  });
+
+  it('no avisa a quien revisa su propio gasto', async () => {
+    const { service, notifications } = makeService({ reviewExpense: vi.fn().mockResolvedValue(expense({})) });
+    await service.reviewExpense('t1', 'p1', 'e1', 'approved', 'u1');
+    expect(notifications.notifyUsers).not.toHaveBeenCalled();
+  });
+
+  it('una obra liquidada no admite revisar ni editar', async () => {
+    const { service, repo } = makeService({ findProjectStatus: vi.fn().mockResolvedValue('liquidated'), reviewExpense: vi.fn() });
+    await expect(service.reviewExpense('t1', 'p1', 'e1', 'approved', 'u2')).rejects.toMatchObject({ code: 'PROJECT_CLOSED' });
+    await expect(service.updateExpense('t1', PROJECT, 'e1', EXPENSE_INPUT, EDITOR)).rejects.toMatchObject({ code: 'PROJECT_CLOSED' });
+    expect(repo.updateExpense).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['otro', 'pending', 'NOT_FOUND'],
+    ['u1', 'approved', 'EXPENSE_NOT_EDITABLE'],
+  ])('sin costing.manage no edita el gasto de %s en %s', async (createdBy, status, code) => {
+    const { service, repo } = makeService({ findExpenseOwner: owner(createdBy, status) });
+    await expect(service.updateExpense('t1', PROJECT, 'e1', EXPENSE_INPUT, CREATOR)).rejects.toMatchObject({ code });
+    expect(repo.updateExpense).not.toHaveBeenCalled();
+  });
+
+  it('quien lo registró corrige un rechazado y vuelve a la cola de revisión', async () => {
+    const updateExpense = vi.fn().mockResolvedValue(expense({ approvalStatus: 'pending' }));
+    const { service, notifications } = makeService({ updateExpense, findExpenseOwner: owner('u1', 'rejected') });
+    await service.updateExpense('t1', PROJECT, 'e1', EXPENSE_INPUT, CREATOR);
+    expect(updateExpense.mock.calls[0][4]).toEqual({ userId: 'u1', ownerOnly: true });
+    expect(notifications.notify).toHaveBeenCalledWith('t1', expect.objectContaining({ type: 'expense_pending' }));
+  });
+});
+
+describe('adjuntos del gasto', () => {
+  const OTHER = '33333333-3333-4333-8333-333333333333';
+  const url = (id: string, project = PROJECT) => `/crm/projects/${project}/expense-receipts/${id}/file`;
+  const input = {
+    chapterId: null,
+    concept: 'Cemento',
+    category: 'material',
+    registeredBy: 'Ana',
+    amount: 10,
+    receiptUrl: RECEIPT,
+    vendor: '',
+    date: '2026-12-27',
+    notes: null,
+  };
+  const created = () => vi.fn().mockResolvedValue(expense({}));
+
+  it('guarda los ids sin repetidos ni el comprobante principal', async () => {
+    const createExpense = created();
+    const { service } = makeService({ createExpense });
+    await service.createExpense('t1', PROJECT, 'u1', { ...input, attachmentUrls: [url(OTHER), `/api/v1${url(OTHER)}`, RECEIPT] });
+    expect(createExpense.mock.calls[0][3].attachmentIds).toEqual([OTHER]);
+  });
+
+  it('rechaza más de 9 adjuntos y archivos de otra obra', async () => {
+    const { service, repo } = makeService();
+    await expect(service.createExpense('t1', PROJECT, 'u1', { ...input, attachmentUrls: Array(10).fill(url(OTHER)) })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+    await expect(service.createExpense('t1', PROJECT, 'u1', { ...input, attachmentUrls: [url(OTHER, OTHER)] })).rejects.toMatchObject({
+      code: 'RECEIPT_NOT_FOUND',
+    });
+    expect(repo.createExpense).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['principal', {}],
+    ['adjunto', { attachmentUrls: [url(OTHER)] }],
+  ])('sin costing.manage no usa como %s un archivo ajeno', async (_kind, extra) => {
+    const isOwnReceipt = vi.fn(async (_t: string, _p: string, id: string) => id !== (_kind === 'principal' ? RECEIPT_ID : OTHER));
+    const { service, repo } = makeService({ isOwnReceipt });
+    await expect(service.createExpense('t1', PROJECT, 'u1', { ...input, ...extra }, false, true)).rejects.toMatchObject({
+      code: 'RECEIPT_NOT_FOUND',
+    });
+    expect(repo.createExpense).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, [OTHER]],
+    [null, [OTHER]],
+    [[] as string[], []],
+    [[url(OTHER)], [OTHER]],
+  ])('al editar con attachmentUrls=%j quedan %j', async (attachmentUrls, expected) => {
+    const updateExpense = vi.fn().mockResolvedValue(expense({}));
+    // El adjunto lo subió otra persona, pero ya estaba en el gasto: se puede conservar.
+    const { service } = makeService({
+      updateExpense,
+      findExpenseFiles: vi.fn().mockResolvedValue({ receiptUrl: RECEIPT, attachmentIds: [OTHER] }),
+      findExpenseOwner: vi.fn().mockResolvedValue({ createdBy: 'u1', approvalStatus: 'pending', concept: 'Cemento' }),
+      isOwnReceipt: vi.fn().mockResolvedValue(false),
+    });
+    await service.updateExpense('t1', PROJECT, 'e1', { ...input, attachmentUrls }, { userId: 'u1', ownerOnly: true, isProjectManager: false });
+    expect(updateExpense.mock.calls[0][3].attachmentIds).toEqual(expected);
+  });
+});
+
+describe('medio de pago del gasto', () => {
+  const input = {
+    chapterId: null,
+    concept: 'Cemento',
+    category: 'material',
+    registeredBy: 'Ana',
+    amount: 10,
+    receiptUrl: RECEIPT,
+    vendor: '',
+    date: '2026-12-27',
+    notes: null,
+  };
+
+  it.each([
+    [undefined, 'Efectivo'],
+    ['', null],
+    [null, null],
+    ['Cheque', 'Cheque'],
+  ])('al editar con paymentMethod=%j queda %j', async (paymentMethod, expected) => {
+    const updateExpense = vi.fn().mockResolvedValue(expense({}));
+    const { service } = makeService({
+      updateExpense,
+      findExpenseFiles: vi.fn().mockResolvedValue({ receiptUrl: RECEIPT, attachmentIds: [], paymentMethod: 'Efectivo' }),
+    });
+    await service.updateExpense('t1', PROJECT, 'e1', { ...input, paymentMethod }, EDITOR);
+    expect(updateExpense.mock.calls[0][3].paymentMethod).toBe(expected);
   });
 });

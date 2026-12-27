@@ -72,6 +72,8 @@ const supplierCategoryCode = z.preprocess(
 /** Cuerpo de POST /suppliers y PUT /suppliers/:id (el id del cuerpo se ignora). */
 export const SaveSupplierBody = z.object({
   name: supplierName,
+  /** Omitido = se conserva el actual; vacío o null = se borra. */
+  tradeName: optionalTrimmed(150),
   category: supplierCategoryCode,
   categoryId: optionalUuid,
   departmentId: optionalUuid,
@@ -84,6 +86,10 @@ export const SaveSupplierBody = z.object({
   bankInfo: optionalTrimmed(300),
   notes: optionalTrimmed(500),
   isActive: z.boolean({ error: JSON_INVALID }).nullish(),
+  /** Omitido = se conserva; vacío o null = sin preferido. */
+  preferredPaymentMethodId: z
+    .union([z.uuid(ID_MESSAGE), z.literal('').transform(() => null)])
+    .nullish(),
 });
 export type SaveSupplierBodyInput = z.output<typeof SaveSupplierBody>;
 

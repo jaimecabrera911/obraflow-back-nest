@@ -78,6 +78,7 @@ describe('BanksService', () => {
     const service = svc({
       get: vi.fn().mockResolvedValue(bank),
       paymentCount: vi.fn().mockResolvedValue(0),
+      accountCount: vi.fn().mockResolvedValue(0),
       delete: deleteFn,
     });
     await expect(service.delete('t1', 'b1')).resolves.toBeUndefined();

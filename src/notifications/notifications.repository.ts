@@ -14,6 +14,7 @@ interface NotificationRow {
   body: string;
   entity_type: Notification['entityType'];
   entity_id: string;
+  project_id: string | null;
   created_at: string;
   read_at: string | null;
 }
@@ -29,6 +30,7 @@ export class NotificationsRepository {
          SELECT u.id, u.name, u.email
          FROM memberships m
          JOIN users u ON u.id = m.user_id
+         JOIN roles r ON r.id = m.role_id AND r.active
          JOIN role_permissions rp ON rp.role_id = m.role_id AND rp.permission_key = $2
          WHERE m.tenant_id = $1
        ), created AS (
@@ -43,16 +45,16 @@ export class NotificationsRepository {
 
   async createForUsers(tenantId: string, userIds: string[], input: NewNotification): Promise<void> {
     await this.db.query(
-      `INSERT INTO notifications (tenant_id, user_id, type, title, body, entity_type, entity_id)
-       SELECT m.tenant_id, m.user_id, $3::text, $4::text, $5::text, $6::text, $7::uuid
+      `INSERT INTO notifications (tenant_id, user_id, type, title, body, entity_type, entity_id, project_id)
+       SELECT m.tenant_id, m.user_id, $3::text, $4::text, $5::text, $6::text, $7::uuid, $8::uuid
        FROM memberships m WHERE m.tenant_id = $1 AND m.user_id = ANY($2::uuid[])`,
-      [tenantId, userIds, input.type, input.title, input.body, input.entityType, input.entityId],
+      [tenantId, userIds, input.type, input.title, input.body, input.entityType, input.entityId, input.projectId ?? null],
     );
   }
 
   async list(tenantId: string, userId: string): Promise<{ items: Notification[]; unread: number }> {
     const { rows } = await this.db.query<NotificationRow>(
-      `SELECT id, type, title, body, entity_type, entity_id, created_at, read_at FROM notifications
+      `SELECT id, type, title, body, entity_type, entity_id, project_id, created_at, read_at FROM notifications
        WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT $3`,
       [tenantId, userId, LIST_LIMIT],
     );
@@ -68,6 +70,7 @@ export class NotificationsRepository {
         body: row.body,
         entityType: row.entity_type,
         entityId: row.entity_id,
+        ...(row.project_id ? { projectId: row.project_id } : {}),
         createdAt: isoUtc(row.created_at),
         readAt: row.read_at ? isoUtc(row.read_at) : null,
       })),

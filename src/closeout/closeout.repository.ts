@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { isoUtc } from '../common/http/helpers.js';
+import { insertStatusHistory, invalidTransition } from '../projects/status.repository.js';
 import { DatabaseService } from '../database/database.service.js';
 
 export interface CloseoutInput {
@@ -63,16 +64,18 @@ export class CloseoutRepository {
   /** Bloquea la obra: no se cierra dos veces ni con órdenes o gastos sin resolver. */
   async close(tenantId: string, projectId: string, userId: string, input: CloseoutInput): Promise<CloseoutRecord> {
     return this.db.transaction(async (tx) => {
-      const project = await tx.query('SELECT id FROM projects WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [
-        projectId,
-        tenantId,
-      ]);
+      const project = await tx.query<{ status: string }>(
+        'SELECT status FROM projects WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+        [projectId, tenantId],
+      );
       if (project.rows.length === 0) throw new ApiError(404, 'NOT_FOUND', 'Proyecto no encontrado');
       const existing = await tx.query('SELECT 1 FROM project_closeouts WHERE project_id = $1 AND tenant_id = $2', [
         projectId,
         tenantId,
       ]);
       if (existing.rows.length > 0) throw new ApiError(409, 'ALREADY_CLOSED', 'La obra ya fue entregada y cerrada');
+      const from = project.rows[0].status;
+      if (from !== 'review') throw invalidTransition(from, 'completed');
       const pending = await tx.query<{ pending: boolean }>(
         `SELECT EXISTS (SELECT 1 FROM project_change_orders
                         WHERE project_id = $1 AND tenant_id = $2 AND status IN ('draft', 'pending_signature'))
@@ -102,6 +105,12 @@ export class CloseoutRepository {
         ],
       );
       await tx.query("UPDATE projects SET status = 'completed' WHERE id = $1 AND tenant_id = $2", [projectId, tenantId]);
+      await insertStatusHistory(tx, tenantId, projectId, {
+        from,
+        to: 'completed',
+        note: `Acta de entrega firmada por ${input.signerName}`,
+        userId,
+      });
       return toRecord(rows[0]);
     });
   }

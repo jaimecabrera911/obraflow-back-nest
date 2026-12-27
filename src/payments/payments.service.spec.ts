@@ -5,7 +5,7 @@ import { PaymentsService } from './payments.service.js';
 import type { PaymentDto, PaymentsProjectRow } from './payments.types.js';
 
 function svc(repo: Partial<Record<keyof PaymentsRepository, unknown>>) {
-  return new PaymentsService(repo as unknown as PaymentsRepository);
+  return new PaymentsService(repo as unknown as PaymentsRepository, { resolveMethodName: vi.fn(async (_t: string, name: string) => name.trim()), assertMethodId: vi.fn(), companyAccount: vi.fn() } as never);
 }
 
 const project: PaymentsProjectRow = {
@@ -28,6 +28,7 @@ const payment: PaymentDto = {
   reference: null,
   bankId: null,
   bankName: null,
+  bankAccountId: null,
   createdAt: '2026-12-19T15:00:00.000Z',
   voidedAt: null,
   voidReason: null,

@@ -787,7 +787,7 @@ export function tenantRoleMemberPaths(): M {
       patch: opSpec(
         'Roles',
         'Modifica un rol personalizado',
-        'Reemplaza nombre, descripción y permisos de un rol no del sistema. No se puede editar el propio rol.',
+        'Reemplaza nombre, descripción y permisos de un rol no del sistema, o lo activa/desactiva enviando solo { active }. Un rol desactivado conserva sus permisos guardados pero sus miembros no reciben ninguno. No se puede editar ni desactivar el propio rol.',
         true,
         [
           pathUUID(
@@ -805,13 +805,14 @@ export function tenantRoleMemberPaths(): M {
                 'Consulta y edición limitada',
                 { nullable: true },
               ),
+              active: boolProp('Enviado solo, activa o desactiva el rol', true),
               permissions: arrProp(
                 'Lista completa de permisos',
                 { type: 'string' },
                 ['tenant.view'],
               ),
             },
-            ['name', 'permissions'],
+            null,
             {
               name: 'Supervisor de obra',
               description: 'Consulta y edición limitada',
@@ -835,6 +836,10 @@ export function tenantRoleMemberPaths(): M {
           '409': respExamples(
             'Conflicto por nombre duplicado o edición del propio rol',
             {
+              SELF_ROLE_DEACTIVATE: respNamed(
+                'Desactivar el propio rol',
+                errEx(409, 'SELF_ROLE_DEACTIVATE', 'No puedes desactivar el rol que tienes asignado'),
+              ),
               SELF_ROLE_EDIT: respNamed(
                 'Edición del propio rol',
                 errEx(409, 'SELF_ROLE_EDIT', 'No puedes editar tu propio rol'),

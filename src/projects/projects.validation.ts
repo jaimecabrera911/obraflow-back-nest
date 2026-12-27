@@ -59,7 +59,8 @@ export const UpdateProjectBody = z
     city: z.string().trim().max(100).optional(),
     projectType: z.string().trim().max(100).optional(),
     assignedUserId: z.string().uuid().nullable().optional(),
-    status: z.enum(['active', 'paused', 'completed', 'planning']).optional(),
+    // Solo por compatibilidad: repetir el estado actual se ignora; cambiarlo va por POST :id/status.
+    status: z.string().optional(),
     initialBudget: z.number().int().min(0).optional(),
     estimatedEndDate: z.string().nullable().optional(),
     notes: z.string().trim().max(2000).optional(),

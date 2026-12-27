@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module.js';
+import { TreasuryModule } from '../treasury/treasury.module.js';
 import {
   CatalogSuppliersController,
   SuppliersController,
@@ -12,7 +13,7 @@ import { SuppliersService } from './suppliers.service.js';
 
 /** Directorio de proveedores y ofertas por insumo del catálogo. */
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, TreasuryModule],
   controllers: [
     SuppliersController,
     CatalogSuppliersController,

@@ -10,7 +10,7 @@ import type {
 
 const PROJECT_COLS = `id, code, name, address, client_name, status, currency, budget_id`;
 const BUDGET_COLS = `id, title, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, chapters, payment_agreements, signature`;
-const PAYMENT_COLS = `pp.id, pp.project_id, pp.amount, pp.method, to_char(pp.paid_on, 'YYYY-MM-DD') AS paid_on, pp.reference, pp.bank_id, b.name AS bank_name, pp.created_at, pp.voided_at, pp.void_reason, pp.updated_at`;
+const PAYMENT_COLS = `pp.id, pp.project_id, pp.amount, pp.method, to_char(pp.paid_on, 'YYYY-MM-DD') AS paid_on, pp.reference, pp.bank_id, b.name AS bank_name, pp.bank_account_id, pp.created_at, pp.voided_at, pp.void_reason, pp.updated_at`;
 
 export function toPaymentDto(row: PaymentRow): PaymentDto {
   return {
@@ -22,6 +22,7 @@ export function toPaymentDto(row: PaymentRow): PaymentDto {
     reference: row.reference,
     bankId: row.bank_id,
     bankName: row.bank_name,
+    bankAccountId: row.bank_account_id ?? null,
     createdAt: isoUtc(row.created_at) ?? '',
     voidedAt: row.voided_at ? isoUtc(row.voided_at) : null,
     voidReason: row.void_reason,
@@ -157,12 +158,13 @@ export class PaymentsRepository {
       date: string;
       reference: string | null;
       bankId: string | null;
+      bankAccountId: string | null;
     },
   ): Promise<PaymentDto | null> {
     const { rows } = await this.db.query<PaymentRow>(
       `WITH inserted AS (
-         INSERT INTO project_payments (tenant_id, project_id, amount, method, paid_on, reference, bank_id, created_by, updated_at)
-         SELECT $1, p.id, $3, $4, $5::date, $6, $7, $8, now()
+         INSERT INTO project_payments (tenant_id, project_id, amount, method, paid_on, reference, bank_id, created_by, updated_at, bank_account_id)
+         SELECT $1, p.id, $3, $4, $5::date, $6, $7, $8, now(), $9
          FROM projects p
          WHERE p.id = $2 AND p.tenant_id = $1
          RETURNING *
@@ -179,6 +181,7 @@ export class PaymentsRepository {
         input.reference,
         input.bankId,
         userId,
+        input.bankAccountId,
       ],
     );
     return rows[0] ? toPaymentDto(rows[0]) : null;
@@ -194,12 +197,13 @@ export class PaymentsRepository {
       date: string;
       reference: string | null;
       bankId: string | null;
+      bankAccountId: string | null;
     },
   ): Promise<PaymentDto | null> {
     const { rows } = await this.db.query<PaymentRow>(
       `WITH updated AS (
          UPDATE project_payments
-         SET amount = $4, method = $5, paid_on = $6::date, reference = $7, bank_id = $8, updated_at = now()
+         SET amount = $4, method = $5, paid_on = $6::date, reference = $7, bank_id = $8, bank_account_id = $9, updated_at = now()
          WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND voided_at IS NULL
          RETURNING *
        )
@@ -215,6 +219,7 @@ export class PaymentsRepository {
         input.date,
         input.reference,
         input.bankId,
+        input.bankAccountId,
       ],
     );
     return rows[0] ? toPaymentDto(rows[0]) : null;

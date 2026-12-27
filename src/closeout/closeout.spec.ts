@@ -12,11 +12,11 @@ const input = {
   userAgent: 'x',
 };
 
-function repoWith(state: { closed?: boolean; pending?: boolean }) {
+function repoWith(state: { closed?: boolean; pending?: boolean; status?: string }) {
   const sqls: string[] = [];
   const query = vi.fn(async (sql: string) => {
     sqls.push(sql);
-    if (sql.includes('FOR UPDATE')) return { rows: [{ id: 'p1' }] };
+    if (sql.includes('FOR UPDATE')) return { rows: [{ status: state.status ?? 'review' }] };
     if (sql.startsWith('SELECT 1 FROM project_closeouts')) return { rows: state.closed ? [{}] : [] };
     if (sql.includes('AS pending')) return { rows: [{ pending: state.pending ?? false }] };
     if (sql.includes('INSERT INTO project_closeouts'))
@@ -41,6 +41,7 @@ describe('Cierre de obra', () => {
   it.each([
     [{ closed: true }, 'ALREADY_CLOSED'],
     [{ pending: true }, 'CLOSEOUT_PENDING'],
+    [{ status: 'active' }, 'INVALID_TRANSITION'],
   ])('con %o responde 409 %s sin insertar', async (state, code) => {
     const { repo, sqls } = repoWith(state);
     await expect(repo.close('t1', 'p1', 'u1', input)).rejects.toMatchObject({ status: 409, code });

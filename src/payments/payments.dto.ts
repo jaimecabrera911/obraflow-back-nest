@@ -35,6 +35,9 @@ const bankIdField = z
   )
   .nullish();
 
+/** Cuenta de la empresa; fija el banco del abono. '' o null = sin cuenta. */
+const bankAccountIdField = z.union([z.uuid('La cuenta debe ser un UUID válido'), z.literal('')]).nullish();
+
 export const CreatePaymentBody = z
   .object({
     amount: amountField,
@@ -42,6 +45,7 @@ export const CreatePaymentBody = z
     date: dateField.optional(),
     reference: referenceField,
     bankId: bankIdField,
+    bankAccountId: bankAccountIdField,
   })
   .strict();
 
@@ -54,6 +58,7 @@ export const UpdatePaymentBody = z
     date: dateField.optional(),
     reference: referenceField,
     bankId: bankIdField,
+    bankAccountId: bankAccountIdField,
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, {

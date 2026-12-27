@@ -14,6 +14,7 @@ import type {
 type SupplierRow = {
   id: string;
   name: string;
+  trade_name: string | null;
   category: string;
   category_id: string | null;
   category_name: string | null;
@@ -29,6 +30,8 @@ type SupplierRow = {
   bank_info: string | null;
   notes: string | null;
   is_active: boolean;
+  preferred_payment_method_id: string | null;
+  preferred_payment_method_name: string | null;
   offerings_count: number;
   created_at: string;
   updated_at: string;
@@ -56,15 +59,17 @@ type OfferingRow = {
   updated_at: string;
 };
 
-const SUPPLIER_SELECT = `s.id, s.name, s.category, s.category_id, sc.name AS category_name,
+const SUPPLIER_SELECT = `s.id, s.name, s.trade_name, s.category, s.category_id, sc.name AS category_name,
   s.department_id, d.name AS department_name, s.city_id, ci.name AS city_name, s.address, s.document_type, s.tax_id, s.phone, s.email, s.bank_info, s.notes, s.is_active,
+  s.preferred_payment_method_id, pm.name AS preferred_payment_method_name,
   (SELECT COUNT(*) FROM supplier_offerings o WHERE o.supplier_id = s.id) AS offerings_count,
   s.created_at, s.updated_at`;
 
 const SUPPLIER_FROM = `suppliers s
   LEFT JOIN supplier_categories sc ON sc.id = s.category_id
   LEFT JOIN departments d ON d.id = s.department_id
-  LEFT JOIN cities ci ON ci.id = s.city_id`;
+  LEFT JOIN cities ci ON ci.id = s.city_id
+  LEFT JOIN payment_methods pm ON pm.id = s.preferred_payment_method_id`;
 
 const OFFERING_SELECT = `o.id, o.supplier_id, s.name AS supplier_name, s.phone AS supplier_phone, s.category AS supplier_category,
   o.catalog_item_id, c.name AS item_name, c.category AS item_category, c.unit AS item_unit,
@@ -77,6 +82,7 @@ function toSupplier(r: SupplierRow): Supplier {
   return {
     id: r.id,
     name: r.name,
+    tradeName: r.trade_name ?? null,
     category: r.category,
     categoryId: r.category_id,
     categoryName: r.category_name,
@@ -92,6 +98,8 @@ function toSupplier(r: SupplierRow): Supplier {
     bankInfo: r.bank_info,
     notes: r.notes,
     isActive: r.is_active,
+    preferredPaymentMethodId: r.preferred_payment_method_id ?? null,
+    preferredPaymentMethodName: r.preferred_payment_method_name ?? null,
     offeringsCount: Number(r.offerings_count),
     createdAt: isoUtc(r.created_at),
     updatedAt: isoUtc(r.updated_at),
@@ -139,7 +147,7 @@ export class SuppliersRepository {
       args.push(`%${escapeLike(q.search)}%`);
       const p = `$${args.length}`;
       where.push(
-        `(s.name ILIKE ${p} OR COALESCE(s.tax_id, '') ILIKE ${p} OR COALESCE(s.phone, '') ILIKE ${p} OR COALESCE(s.email, '') ILIKE ${p})`,
+        `(s.name ILIKE ${p} OR COALESCE(s.trade_name, '') ILIKE ${p} OR COALESCE(s.tax_id, '') ILIKE ${p} OR COALESCE(s.phone, '') ILIKE ${p} OR COALESCE(s.email, '') ILIKE ${p})`,
       );
     }
     const { rows } = await this.db.query<SupplierRow>(
@@ -164,8 +172,8 @@ export class SuppliersRepository {
   ): Promise<string> {
     const id = randomUUID();
     await this.db.query(
-      `INSERT INTO suppliers (id, tenant_id, name, category, category_id, department_id, city_id, address, document_type, tax_id, phone, email, bank_info, notes, is_active, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      `INSERT INTO suppliers (id, tenant_id, name, category, category_id, department_id, city_id, address, document_type, tax_id, phone, email, bank_info, notes, is_active, created_by, trade_name, preferred_payment_method_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
       [
         id,
         tenantId,
@@ -183,6 +191,8 @@ export class SuppliersRepository {
         input.notes,
         input.isActive ?? true,
         userId || null,
+        input.tradeName ?? null,
+        input.preferredPaymentMethodId ?? null,
       ],
     );
     return id;
@@ -197,7 +207,9 @@ export class SuppliersRepository {
     const result = await this.db.query(
       `UPDATE suppliers SET name = $1, category = $2, category_id = $3, department_id = $4, city_id = $5, address = $6,
          document_type = $7, tax_id = $8, phone = $9, email = $10,
-         bank_info = $11, notes = $12, is_active = COALESCE($13, is_active), updated_at = now()
+         bank_info = $11, notes = $12, is_active = COALESCE($13, is_active),
+         trade_name = CASE WHEN $16::boolean THEN $17::text ELSE trade_name END,
+         preferred_payment_method_id = CASE WHEN $18::boolean THEN $19::uuid ELSE preferred_payment_method_id END, updated_at = now()
        WHERE id = $14 AND tenant_id = $15`,
       [
         input.name,
@@ -215,6 +227,10 @@ export class SuppliersRepository {
         input.isActive ?? null,
         id,
         tenantId,
+        input.tradeName !== undefined,
+        input.tradeName ?? null,
+        input.preferredPaymentMethodId !== undefined,
+        input.preferredPaymentMethodId ?? null,
       ],
     );
     return (result.rowCount ?? 0) > 0;

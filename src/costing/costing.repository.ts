@@ -2,6 +2,7 @@ import { Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { StoredFileRow } from '../storage/file-store.service.js';
 import { FileStore } from '../storage/file-store.service.js';
+import { cleanFileName } from './expense-receipt.js';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import type { DbTx } from '../database/transaction.js';
@@ -26,8 +27,17 @@ interface ChapterRow {
   base_cost: number;
 }
 
+/** `ownerOnly`: edita quien lo registró, sin costing.manage. */
+export interface ExpenseEditor {
+  userId: string;
+  ownerOnly: boolean;
+}
+
 interface ExpenseRow {
   approval_status: Expense['approvalStatus'];
+  review_reason: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
   id: string;
   project_id: string;
   chapter_id: string | null;
@@ -41,6 +51,9 @@ interface ExpenseRow {
   unit_price: number;
   tax_percentage: number;
   receipt_url: string;
+  receipt_content_type: string | null;
+  payment_method: string | null;
+  attachments: Array<{ id: string; fileName: string | null; contentType: string; size: number }> | null;
   supplier_id: string | null;
   vendor: string;
   expense_date: string;
@@ -64,7 +77,13 @@ interface ChangeOrderRow {
   created_at: string;
 }
 
-const EXPENSE_COLUMNS = `id, project_id, chapter_id, budget_item_id, concept, category, registered_by, amount, quantity, unit, unit_price, tax_percentage, receipt_url, supplier_id, vendor, expense_date, notes, created_at, approval_status`;
+const EXPENSE_COLUMNS = `id, project_id, chapter_id, budget_item_id, concept, category, registered_by, amount, quantity, unit, unit_price, tax_percentage, receipt_url, supplier_id, vendor, expense_date, notes, created_at, approval_status, payment_method, review_reason, reviewed_at, (SELECT u.name FROM users u WHERE u.id = project_expenses.reviewed_by) AS reviewed_by_name,
+  (SELECT r.content_type FROM project_expense_receipts r
+    WHERE r.tenant_id = project_expenses.tenant_id AND r.project_id = project_expenses.project_id
+      AND r.id = substring(lower(project_expenses.receipt_url) from '/expense-receipts/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/file$')::uuid) AS receipt_content_type,
+  (SELECT COALESCE(json_agg(json_build_object('id', r.id, 'fileName', r.file_name, 'contentType', r.content_type, 'size', r.file_size) ORDER BY a.ord), '[]'::json)
+    FROM unnest(project_expenses.attachment_receipt_ids) WITH ORDINALITY AS a(id, ord)
+    JOIN project_expense_receipts r ON r.id = a.id AND r.tenant_id = project_expenses.tenant_id AND r.project_id = project_expenses.project_id) AS attachments`;
 const CHANGE_ORDER_COLUMNS = `id, project_id, chapter_id, title, description, cost_amount, sale_amount, status, requested_by, approved_at, client_signature, created_at, rejection_comment`;
 
 function toChapter(row: ChapterRow): CostingChapter {
@@ -82,9 +101,17 @@ function toChapter(row: ChapterRow): CostingChapter {
   };
 }
 
+const receiptFileUrl = (projectId: string, receiptId: string) =>
+  `/crm/projects/${projectId}/expense-receipts/${receiptId}/file`;
+/** El nombre guardado ya viene saneado; los archivos antiguos no tienen. */
+const cleanStoredName = (name: string | null, contentType: string) => name ?? cleanFileName(null, contentType);
+
 function toExpense(row: ExpenseRow): Expense {
   return {
     approvalStatus: row.approval_status,
+    reviewReason: row.review_reason ?? null,
+    reviewedByName: row.reviewed_by_name ?? null,
+    reviewedAt: row.reviewed_at ? isoUtc(row.reviewed_at) : null,
     id: row.id,
     projectId: row.project_id,
     chapterId: row.chapter_id,
@@ -98,6 +125,14 @@ function toExpense(row: ExpenseRow): Expense {
     unitPrice: row.unit_price,
     taxPercentage: row.tax_percentage,
     receiptUrl: row.receipt_url,
+    receiptContentType: row.receipt_content_type ?? null,
+    paymentMethod: row.payment_method ?? null,
+    attachments: (row.attachments ?? []).map((a) => ({
+      url: receiptFileUrl(row.project_id, a.id),
+      fileName: cleanStoredName(a.fileName, a.contentType),
+      contentType: a.contentType,
+      size: a.size,
+    })),
     ...(row.supplier_id ? { supplierId: row.supplier_id } : {}),
     vendor: row.vendor,
     date: row.expense_date,
@@ -289,13 +324,19 @@ export class CostingRepository {
     return rows[0].found;
   }
 
-  /** `receipt_url` guardado de un gasto; null si el gasto no existe. */
-  async findExpenseReceiptUrl(tenantId: string, projectId: string, expenseId: string): Promise<string | null> {
-    const { rows } = await this.db.query<{ receipt_url: string }>(
-      `SELECT receipt_url FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3`,
+  /** Archivos guardados de un gasto; null si el gasto no existe. */
+  async findExpenseFiles(
+    tenantId: string,
+    projectId: string,
+    expenseId: string,
+  ): Promise<{ receiptUrl: string; attachmentIds: string[]; paymentMethod: string | null } | null> {
+    const { rows } = await this.db.query<{ receipt_url: string; attachment_receipt_ids: string[]; payment_method: string | null }>(
+      `SELECT receipt_url, attachment_receipt_ids, payment_method FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3`,
       [expenseId, projectId, tenantId],
     );
-    return rows[0]?.receipt_url ?? null;
+    return rows[0]
+      ? { receiptUrl: rows[0].receipt_url, attachmentIds: rows[0].attachment_receipt_ids, paymentMethod: rows[0].payment_method }
+      : null;
   }
 
   /** Capítulos del presupuesto aprobado de la obra; null si la obra no tiene presupuesto aprobado. */
@@ -346,9 +387,9 @@ export class CostingRepository {
     const approval = await this.guardBudget(tx, tenantId, projectId, input, null);
     const { rows } = await tx.query<ExpenseRow>(
       `
-			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id, budget_item_id, quantity, unit, unit_price, tax_percentage, client_request_id, approval_status)
+			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id, budget_item_id, quantity, unit, unit_price, tax_percentage, client_request_id, approval_status, attachment_receipt_ids, payment_method)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1), $14, $15, $16, $17, $18, $19, $20)
+				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1), $14, $15, $16, $17, $18, $19, $20, $21, $22)
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
       [
@@ -372,6 +413,8 @@ export class CostingRepository {
         input.taxPercentage ?? 0,
         input.clientRequestId ?? null,
         approval,
+        input.attachmentIds ?? [],
+        input.paymentMethod ?? null,
       ],
     );
     return toExpense(rows[0]);
@@ -435,8 +478,9 @@ export class CostingRepository {
     projectId: string,
     expenseId: string,
     input: CreateExpenseInput,
+    editor: ExpenseEditor,
   ): Promise<Expense | null> {
-    return this.db.transaction((tx) => this.applyExpenseUpdate(tx, tenantId, projectId, expenseId, input));
+    return this.db.transaction((tx) => this.applyExpenseUpdate(tx, tenantId, projectId, expenseId, input, editor));
   }
 
   private async applyExpenseUpdate(
@@ -445,8 +489,20 @@ export class CostingRepository {
     projectId: string,
     expenseId: string,
     input: CreateExpenseInput,
+    editor: ExpenseEditor,
   ): Promise<Expense | null> {
-    const approval = await this.guardBudget(tx, tenantId, projectId, input, expenseId);
+    const evaluated = await this.guardBudget(tx, tenantId, projectId, input, expenseId);
+    const current = await tx.query<{ approval_status: string; created_by: string | null }>(
+      'SELECT approval_status, created_by FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3 FOR UPDATE',
+      [expenseId, projectId, tenantId],
+    );
+    const before = current.rows[0];
+    if (!before) return null;
+    // Se comprueba con la fila bloqueada: una aprobación simultánea no se puede pisar.
+    if (editor.ownerOnly && (before.created_by !== editor.userId || before.approval_status === 'approved')) return null;
+    // Lo corregido por quien lo registró, o lo rechazado, siempre vuelve a revisión.
+    const approval = editor.ownerOnly || before.approval_status === 'rejected' ? 'pending' : evaluated;
+    if (before.approval_status === 'rejected') await this.addReview(tx, tenantId, expenseId, 'resubmitted', null, editor.userId);
     const { rows } = await tx.query<ExpenseRow>(
       `
 			UPDATE project_expenses
@@ -454,7 +510,10 @@ export class CostingRepository {
 			    receipt_url = $8, vendor = $9, expense_date = $10, notes = $11,
 			    supplier_id = (SELECT id FROM suppliers WHERE id = $12::uuid AND tenant_id = $3),
 			    budget_item_id = $13, quantity = $14, unit = $15, unit_price = $16, tax_percentage = $17,
-			    approval_status = $18
+			    approval_status = $18, attachment_receipt_ids = $19::uuid[], payment_method = $20,
+			    review_reason = CASE WHEN approval_status = $18 THEN review_reason END,
+			    reviewed_by = CASE WHEN approval_status = $18 THEN reviewed_by END,
+			    reviewed_at = CASE WHEN approval_status = $18 THEN reviewed_at END
 			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
@@ -477,6 +536,8 @@ export class CostingRepository {
         input.unitPrice ?? 0,
         input.taxPercentage ?? 0,
         approval,
+        input.attachmentIds ?? [],
+        input.paymentMethod ?? null,
       ],
     );
     return rows[0] ? toExpense(rows[0]) : null;
@@ -503,6 +564,7 @@ export class CostingRepository {
     userId: string,
     contentType: string,
     data: Buffer,
+    fileName: string,
   ): Promise<ExpenseReceipt> {
     const key = this.files ? `${tenantId}/receipts/${projectId}/${randomUUID()}` : null;
     if (key) await this.files?.save(key, data, contentType);
@@ -513,8 +575,8 @@ export class CostingRepository {
       created_at: string;
     }>(
       `
-			INSERT INTO project_expense_receipts (tenant_id, project_id, content_type, file_size, image_data, storage_key, created_by, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO project_expense_receipts (tenant_id, project_id, content_type, file_size, image_data, storage_key, created_by, created_at, file_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id, project_id, content_type, file_size, created_at
 		`,
       [
@@ -526,14 +588,16 @@ export class CostingRepository {
         key,
         userId,
         new Date().toISOString(),
+        fileName,
       ],
     );
     const row = rows[0];
     return {
       id: row.id,
       projectId,
-      url: `/crm/projects/${projectId}/expense-receipts/${row.id}/file`,
+      url: receiptFileUrl(projectId, row.id),
       contentType: row.content_type,
+      fileName,
       fileSize: row.file_size,
       createdAt: isoUtc(row.created_at),
     };
@@ -546,18 +610,19 @@ export class CostingRepository {
                       WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND created_by = $4)
            OR EXISTS (SELECT 1 FROM project_expenses
                       WHERE project_id = $2 AND tenant_id = $3 AND created_by = $4
-                        AND receipt_url ILIKE '%/expense-receipts/' || $1::text || '/file%') AS found`,
+                        AND (receipt_url ILIKE '%/expense-receipts/' || $1::uuid::text || '/file%'
+                             OR $1::uuid = ANY(attachment_receipt_ids))) AS found`,
       [receiptId, projectId, tenantId, userId],
     );
     return rows[0]?.found === true;
   }
 
-  async isProjectCompleted(tenantId: string, projectId: string): Promise<boolean> {
-    const { rows } = await this.db.query<{ found: boolean }>(
-      "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND tenant_id = $2 AND status = 'completed') AS found",
-      [projectId, tenantId],
-    );
-    return rows[0]?.found === true;
+  async findProjectStatus(tenantId: string, projectId: string): Promise<string | null> {
+    const { rows } = await this.db.query<{ status: string }>('SELECT status FROM projects WHERE id = $1 AND tenant_id = $2', [
+      projectId,
+      tenantId,
+    ]);
+    return rows[0]?.status ?? null;
   }
 
   async findExpenseReceiptFile(
@@ -565,15 +630,20 @@ export class CostingRepository {
     projectId: string,
     receiptId: string,
   ): Promise<ExpenseReceiptFile | null> {
-    const { rows } = await this.db.query<StoredFileRow>(
+    const { rows } = await this.db.query<StoredFileRow & { file_name: string | null }>(
       `
-			SELECT content_type, image_data, storage_key
+			SELECT content_type, image_data, storage_key, file_name
 			FROM project_expense_receipts
 			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
 		`,
       [receiptId, projectId, tenantId],
     );
-    return this.files ? this.files.resolve(rows[0]) : rows[0] && rows[0].image_data ? { contentType: rows[0].content_type, data: rows[0].image_data } : null;
+    const file = this.files
+      ? await this.files.resolve(rows[0])
+      : rows[0]?.image_data
+        ? { contentType: rows[0].content_type, data: rows[0].image_data }
+        : null;
+    return file ? { ...file, fileName: cleanStoredName(rows[0].file_name, file.contentType) } : null;
   }
 
   async createChangeOrder(
@@ -698,28 +768,54 @@ export class CostingRepository {
     return rows[0] ? toChangeOrder(rows[0]) : null;
   }
 
-  async findExpenseStatus(tenantId: string, projectId: string, expenseId: string): Promise<Expense['approvalStatus'] | null> {
-    const { rows } = await this.db.query<{ approval_status: Expense['approvalStatus'] }>(
-      'SELECT approval_status FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3',
+  /** Dueño y estado de un gasto; null si no existe en esa obra. */
+  async findExpenseOwner(
+    tenantId: string,
+    projectId: string,
+    expenseId: string,
+  ): Promise<{ createdBy: string | null; approvalStatus: Expense['approvalStatus']; concept: string } | null> {
+    const { rows } = await this.db.query<{ created_by: string | null; approval_status: Expense['approvalStatus']; concept: string }>(
+      'SELECT created_by, approval_status, concept FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3',
       [expenseId, projectId, tenantId],
     );
-    return rows[0]?.approval_status ?? null;
+    return rows[0]
+      ? { createdBy: rows[0].created_by, approvalStatus: rows[0].approval_status, concept: rows[0].concept }
+      : null;
   }
 
-  /** Solo un gasto pendiente se aprueba o se rechaza. */
+  /** Aprueba o rechaza desde cualquier estado y deja rastro en el historial. */
   async reviewExpense(
     tenantId: string,
     projectId: string,
     expenseId: string,
     status: 'approved' | 'rejected',
     userId: string,
+    reason: string | null,
   ): Promise<Expense | null> {
-    const { rows } = await this.db.query<ExpenseRow>(
-      `UPDATE project_expenses SET approval_status = $4, reviewed_by = $5, reviewed_at = now()
-       WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND approval_status = 'pending'
-       RETURNING ${EXPENSE_COLUMNS}`,
-      [expenseId, projectId, tenantId, status, userId],
+    return this.db.transaction(async (tx) => {
+      const { rows } = await tx.query<ExpenseRow>(
+        `UPDATE project_expenses SET approval_status = $4, reviewed_by = $5, reviewed_at = now(), review_reason = $6
+         WHERE id = $1 AND project_id = $2 AND tenant_id = $3
+         RETURNING ${EXPENSE_COLUMNS}`,
+        [expenseId, projectId, tenantId, status, userId, reason],
+      );
+      if (!rows[0]) return null;
+      await this.addReview(tx, tenantId, expenseId, status, reason, userId);
+      return toExpense(rows[0]);
+    });
+  }
+
+  private async addReview(
+    tx: DbTx,
+    tenantId: string,
+    expenseId: string,
+    action: 'approved' | 'rejected' | 'resubmitted',
+    reason: string | null,
+    userId: string,
+  ): Promise<void> {
+    await tx.query(
+      'INSERT INTO project_expense_reviews (tenant_id, expense_id, action, reason, user_id) VALUES ($1, $2, $3, $4, $5)',
+      [tenantId, expenseId, action, reason, userId],
     );
-    return rows[0] ? toExpense(rows[0]) : null;
   }
 }
