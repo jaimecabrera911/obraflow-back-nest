@@ -144,3 +144,28 @@ describe('computeProjectPayments', () => {
     expect(calc.milestones.map((m) => m.expectedAmount)).toEqual([0, 0, 0]);
   });
 });
+
+describe('órdenes de cambio aprobadas en el valor contratado', () => {
+  it('suman al contrato y al saldo sin alterar los hitos firmados', () => {
+    expect(contractTotalFromBudget(budget(), 500)).toEqual({ total: 4070, hasBudget: true });
+    const base = computeProjectPayments(budget(), [], NOW);
+    const withCo = computeProjectPayments(budget(), [], NOW, 500);
+    expect(withCo.contractTotal).toBe(4070);
+    expect(withCo.changeOrdersTotal).toBe(500);
+    expect(withCo.pendingBalance).toBe(4070);
+    expect(withCo.milestones.slice(0, -1).map((m) => m.expectedAmount)).toEqual(
+      base.milestones.map((m) => m.expectedAmount),
+    );
+    expect(withCo.milestones.at(-1)).toMatchObject({
+      id: 'change_orders',
+      expectedAmount: 500,
+      dueDate: null,
+      status: 'pending',
+    });
+  });
+
+  it('sin propuesta aprobada solo cuentan las órdenes de cambio', () => {
+    expect(contractTotalFromBudget(null, 500)).toEqual({ total: 500, hasBudget: false });
+    expect(computeProjectPayments(null, [], NOW, 500).pendingBalance).toBe(500);
+  });
+});

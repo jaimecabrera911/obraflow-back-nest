@@ -33,7 +33,13 @@ const ROW = {
 };
 
 function build() {
-  const db = { query: vi.fn() };
+  const query = vi.fn();
+  const txQuery = vi.fn();
+  const db = {
+    query,
+    txQuery,
+    transaction: vi.fn(async (fn: (tx: { query: typeof txQuery }) => Promise<unknown>) => fn({ query: txQuery })),
+  };
   const repo = new DealsRepository(db as unknown as DatabaseService);
   return { db, repo };
 }
@@ -136,7 +142,9 @@ describe('DealsRepository', () => {
   });
 
   it('createDeal: INSERT con el orden de columnas de Go y devuelve el id', async () => {
-    ctx.db.query.mockResolvedValueOnce({ rows: [{ id: DEAL }] });
+    ctx.db.txQuery
+      .mockResolvedValueOnce({ rows: [{ seq: 7 }] })
+      .mockResolvedValueOnce({ rows: [{ id: DEAL }] });
 
     const id = await ctx.repo.createDeal(
       TENANT,
@@ -151,8 +159,10 @@ describe('DealsRepository', () => {
     );
 
     expect(id).toBe(DEAL);
-    expect(ctx.db.query.mock.calls[0][1]).toEqual([
+    expect(ctx.db.txQuery.mock.calls[0][1]).toEqual([TENANT]);
+    expect(ctx.db.txQuery.mock.calls[1][1]).toEqual([
       TENANT,
+      'LEAD000007',
       'c1',
       BRANCH,
       null,

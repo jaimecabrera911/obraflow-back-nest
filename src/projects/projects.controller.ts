@@ -16,6 +16,8 @@ import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { ProjectsService } from './projects.service.js';
+import { canViewMargins, forViewer } from '../security/margin-redaction.js';
+import { redactProject, redactProjectBudget } from './projects.redaction.js';
 import {
   CreateDirectProjectBody,
   UpdateProjectBody,
@@ -36,7 +38,8 @@ export class ProjectsController {
   @Get()
   async list(@CurrentAuth() auth: AuthContext) {
     const onlyMine = auth.hasPermission('projects.view_all') ? undefined : auth.userId;
-    return { items: await this.projects.listProjects(auth.tenantId, onlyMine) };
+    const items = await this.projects.listProjects(auth.tenantId, onlyMine);
+    return { items: canViewMargins(auth) ? items : items.map(redactProject) };
   }
 
   @RequirePermissions('projects.create')
@@ -55,16 +58,16 @@ export class ProjectsController {
         project.assignedUserId,
       );
     }
-    return project;
+    return forViewer(auth, project, redactProject);
   }
 
   @RequirePermissions('projects.view')
   @Get(':id')
-  get(
+  async get(
     @CurrentAuth() auth: AuthContext,
     @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
   ) {
-    return this.projects.getProject(auth.tenantId, id);
+    return forViewer(auth, await this.projects.getProject(auth.tenantId, id), redactProject);
   }
 
   @RequirePermissions('projects.manage')
@@ -74,11 +77,13 @@ export class ProjectsController {
     @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
     @Body(new ZodValidationPipe(UpdateProjectBody)) body: UpdateProjectBody,
   ) {
-    const project = await this.projects.updateProject(auth.tenantId, id, body);
+    // RN-001: quien no ve el valor de la obra tampoco lo cambia (la app reenvía el 0 redactado).
+    const changes = canViewMargins(auth) ? body : { ...body, initialBudget: undefined };
+    const project = await this.projects.updateProject(auth.tenantId, id, changes);
     if (body.assignedUserId) {
       await this.projects.addMember(auth.tenantId, project.id, body.assignedUserId);
     }
-    return project;
+    return forViewer(auth, project, redactProject);
   }
 
   @RequirePermissions('projects.manage')
@@ -93,11 +98,12 @@ export class ProjectsController {
 
   @RequirePermissions('projects.view')
   @Get(':id/budget')
-  getBudget(
+  async getBudget(
     @CurrentAuth() auth: AuthContext,
     @Param('id', new UuidParamPipe(PROJECT_ID_MESSAGE)) id: string,
   ) {
-    return this.projects.getProjectBudget(auth.tenantId, id);
+    const budget = await this.projects.getProjectBudget(auth.tenantId, id);
+    return forViewer(auth, budget, redactProjectBudget);
   }
 
   @RequirePermissions('projects.view')

@@ -60,6 +60,10 @@ export class PaymentsService {
       tenantId,
       projects.map((project) => project.id),
     );
+    const changeOrders = await this.repo.approvedChangeOrderTotals(
+      tenantId,
+      projects.map((project) => project.id),
+    );
     const now = new Date();
 
     const items: PaymentsOverviewItem[] = projects.map((project) => {
@@ -75,6 +79,7 @@ export class PaymentsService {
           voidedAt: p.voidedAt,
         })),
         now,
+        changeOrders.get(project.id) ?? 0,
       );
       return {
         project: {
@@ -89,6 +94,7 @@ export class PaymentsService {
           hasAgreements: !calc.usedDefaults,
         },
         contractTotal: calc.contractTotal,
+        changeOrdersTotal: calc.changeOrdersTotal,
         totalPaid: calc.totalPaid,
         pendingBalance: calc.pendingBalance,
         overdueAmount: calc.overdueAmount,
@@ -111,6 +117,7 @@ export class PaymentsService {
     if (!project) throw LEGACY_NOT_FOUND();
     const budget = project.budget_id ? await this.repo.findBudget(tenantId, project.budget_id) : null;
     const payments = await this.repo.listPayments(tenantId, projectId);
+    const changeOrders = await this.repo.approvedChangeOrderTotals(tenantId, [projectId]);
     const calc = computeProjectPayments(
       budget,
       payments.map((p) => ({
@@ -121,6 +128,7 @@ export class PaymentsService {
         voidedAt: p.voidedAt,
       })),
       new Date(),
+      changeOrders.get(projectId) ?? 0,
     );
     return {
       project: {
@@ -135,6 +143,7 @@ export class PaymentsService {
         hasAgreements: !calc.usedDefaults,
       },
       contractTotal: calc.contractTotal,
+      changeOrdersTotal: calc.changeOrdersTotal,
       totalPaid: calc.totalPaid,
       pendingBalance: calc.pendingBalance,
       overdueAmount: calc.overdueAmount,

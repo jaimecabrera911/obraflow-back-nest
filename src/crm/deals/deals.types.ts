@@ -52,6 +52,9 @@ export interface DealResponse {
   assignedUserId: string | null;
   lostReason: string | null;
   notes: string | null;
+  origin?: string;
+  /** Estado del último presupuesto del trato; sin importes. */
+  proposalStatus: 'draft' | 'sent' | 'opened' | 'approved' | null;
   visitDate: string | null;
   visitPhotosCount: number;
   coverSurveyPhotoId: string | null;

@@ -4,6 +4,12 @@ import type { CostingRepository } from './costing.repository.js';
 import { CostingService, round2 } from './costing.service.js';
 import type { CostingChapter, Expense, ChangeOrder } from './costing.types.js';
 
+const PROJECT = '11111111-1111-4111-8111-111111111111';
+const RECEIPT_ID = '22222222-2222-4222-8222-222222222222';
+const RECEIPT = `/crm/projects/${PROJECT}/expense-receipts/${RECEIPT_ID}/file`;
+
+const SIGNATURE = { signerName: 'Ana', signerIdNumber: '123', signaturePng: 'data:image/png;base64,AA', ip: '1', userAgent: 'x' };
+
 /** Repositorio simulado con vi.fn(): equivale al fakeCostingRepo de Go. */
 function makeService(overrides: Partial<Record<string, unknown>> = {}) {
   const repo = {
@@ -16,6 +22,9 @@ function makeService(overrides: Partial<Record<string, unknown>> = {}) {
     listChangeOrders: vi.fn().mockResolvedValue([]),
     createChapter: vi.fn(),
     createExpense: vi.fn(),
+    findExpenseByClientRequest: vi.fn().mockResolvedValue(null),
+    findExpenseStatus: vi.fn().mockResolvedValue('approved'),
+    findProjectName: vi.fn().mockResolvedValue('Cocina'),
     updateExpense: vi.fn(),
     deleteExpense: vi.fn().mockResolvedValue(true),
     createExpenseReceipt: vi.fn(),
@@ -25,9 +34,13 @@ function makeService(overrides: Partial<Record<string, unknown>> = {}) {
     }),
     createChangeOrder: vi.fn(),
     updateChangeOrderStatus: vi.fn(),
+    changeOrderExists: vi.fn().mockResolvedValue(false),
+    expenseReceiptExists: vi.fn().mockResolvedValue(true),
+    findExpenseReceiptUrl: vi.fn().mockResolvedValue(RECEIPT),
+    findApprovedBudgetChapters: vi.fn().mockResolvedValue(null),
     ...overrides,
   };
-  const service = new CostingService(repo as unknown as CostingRepository);
+  const service = new CostingService(repo as unknown as CostingRepository, { notify: vi.fn() } as never);
   return { repo, service };
 }
 
@@ -49,6 +62,7 @@ function chapter(partial: Partial<CostingChapter>): CostingChapter {
 
 function expense(partial: Partial<Expense>): Expense {
   return {
+    approvalStatus: 'approved',
     id: 'e1',
     projectId: 'p1',
     chapterId: null,
@@ -110,7 +124,7 @@ const EXPENSE_INPUT = {
   category: 'material',
   registeredBy: '',
   amount: 50000,
-  receiptUrl: 'data:image/jpeg;base64,abc',
+  receiptUrl: RECEIPT,
   vendor: '',
   date: '',
   notes: null,
@@ -153,6 +167,7 @@ describe('CostingService', () => {
     expect(res.summary).toEqual({
       totalBudget: 1200,
       totalSpent: 900,
+      pendingSpent: 0,
       remaining: 300,
       utilizationPct: 75,
     });
@@ -198,6 +213,7 @@ describe('CostingService', () => {
     expect(res.summary).toEqual({
       totalBudget: 1140,
       totalSpent: 1010,
+      pendingSpent: 0,
       remaining: 130,
       utilizationPct: 88.6,
     });
@@ -209,11 +225,32 @@ describe('CostingService', () => {
     expect(round2(75)).toBe(75);
   });
 
+  it('devuelve el gasto ya creado al repetir clientRequestId', async () => {
+    const stored = expense({ projectId: PROJECT });
+    const { repo, service } = makeService({ findExpenseByClientRequest: vi.fn().mockResolvedValue(stored) });
+    const input = { clientRequestId: RECEIPT_ID } as Parameters<typeof service.createExpense>[3];
+
+    await expect(service.createExpense('t1', PROJECT, 'u1', input)).resolves.toBe(stored);
+    expect(repo.findExpenseByClientRequest).toHaveBeenCalledWith('t1', RECEIPT_ID);
+    expect(repo.createExpense).not.toHaveBeenCalled();
+  });
+
+  it('no entrega el gasto de otra obra por un clientRequestId repetido', async () => {
+    const { service } = makeService({
+      findExpenseByClientRequest: vi.fn().mockResolvedValue(expense({ projectId: 'otra' })),
+    });
+    const input = { clientRequestId: RECEIPT_ID } as Parameters<typeof service.createExpense>[3];
+
+    await expect(service.createExpense('t1', PROJECT, 'u1', input)).rejects.toMatchObject({
+      code: 'CLIENT_REQUEST_ID_CONFLICT',
+    });
+  });
+
   it('rejects expense without receipt photo (RN-003)', async () => {
     const { repo, service } = makeService();
 
     await expectApiError(
-      service.createExpense('t1', 'p1', 'u1', {
+      service.createExpense('t1', PROJECT, 'u1', {
         ...EXPENSE_INPUT,
         receiptUrl: '   ',
       }),
@@ -232,7 +269,7 @@ describe('CostingService', () => {
         .mockImplementation(async (_t, _p, _u, input) => expense({ ...input })),
     });
 
-    const res = await service.createExpense('t1', 'p1', 'u1', {
+    const res = await service.createExpense('t1', PROJECT, 'u1', {
       ...EXPENSE_INPUT,
       chapterId: `  ${CHAPTER_ID}  `,
     });
@@ -241,7 +278,7 @@ describe('CostingService', () => {
     expect(res.vendor).toBe('Proveedor Local');
     expect(repo.createExpense).toHaveBeenCalledWith(
       't1',
-      'p1',
+      PROJECT,
       'u1',
       expect.objectContaining({
         chapterId: CHAPTER_ID,
@@ -259,14 +296,14 @@ describe('CostingService', () => {
         .mockImplementation(async (_t, _p, _u, input) => expense({ ...input })),
     });
 
-    await service.createExpense('t1', 'p1', 'u1', {
+    await service.createExpense('t1', PROJECT, 'u1', {
       ...EXPENSE_INPUT,
       chapterId: 'ch-otro',
     });
 
     expect(repo.createExpense).toHaveBeenCalledWith(
       't1',
-      'p1',
+      PROJECT,
       'u1',
       expect.objectContaining({ chapterId: null }),
     );
@@ -282,7 +319,7 @@ describe('CostingService', () => {
         .mockImplementation(async (_t, _p, _u, input) => expense({ ...input })),
     });
 
-    await service.createExpense('t1', 'p1', 'u1', {
+    await service.createExpense('t1', PROJECT, 'u1', {
       ...EXPENSE_INPUT,
       chapterId: 'ch-otro',
       budgetItemId: '  item-123  ',
@@ -290,12 +327,12 @@ describe('CostingService', () => {
 
     expect(repo.findBudgetItemChapterName).toHaveBeenCalledWith(
       't1',
-      'p1',
+      PROJECT,
       'item-123',
     );
     expect(repo.createExpense).toHaveBeenCalledWith(
       't1',
-      'p1',
+      PROJECT,
       'u1',
       expect.objectContaining({
         budgetItemId: 'item-123',
@@ -310,7 +347,7 @@ describe('CostingService', () => {
     });
 
     await expectApiError(
-      service.createExpense('t1', 'p1', 'u1', {
+      service.createExpense('t1', PROJECT, 'u1', {
         ...EXPENSE_INPUT,
         budgetItemId: 'item-x',
       }),
@@ -331,7 +368,7 @@ describe('CostingService', () => {
         ),
     });
 
-    const res = await service.updateExpense('t1', 'p1', 'exp-1', {
+    const res = await service.updateExpense('t1', PROJECT, 'exp-1', {
       ...EXPENSE_INPUT,
       concept: 'Cemento corregido',
       amount: 60000,
@@ -347,7 +384,7 @@ describe('CostingService', () => {
     const { repo, service } = makeService();
 
     await expectApiError(
-      service.updateExpense('t1', 'p1', 'exp-1', {
+      service.updateExpense('t1', PROJECT, 'exp-1', {
         ...EXPENSE_INPUT,
         receiptUrl: '',
       }),
@@ -363,7 +400,7 @@ describe('CostingService', () => {
     });
 
     await expectApiError(
-      service.updateExpense('t1', 'p1', 'exp-x', EXPENSE_INPUT),
+      service.updateExpense('t1', PROJECT, 'exp-x', EXPENSE_INPUT),
       404,
       'NOT_FOUND',
       'Gasto no encontrado',
@@ -558,10 +595,129 @@ describe('CostingService', () => {
     });
 
     await expectApiError(
-      service.updateChangeOrderStatus('t1', 'p1', 'co-x', 'approved', null),
+      service.updateChangeOrderStatus('t1', 'p1', 'co-x', 'approved', SIGNATURE),
       404,
       'NOT_FOUND',
       'Orden de cambio no encontrada',
     );
+  });
+});
+
+describe('CostingService: comprobante real, costo base bloqueado y estado de la orden de cambio', () => {
+  it.each([
+    'file:///tmp/foto.jpg',
+    'data:image/jpeg;base64,abc',
+    `/crm/projects/${RECEIPT_ID}/expense-receipts/${RECEIPT_ID}/file`,
+  ])('rechaza como comprobante %s', async (receiptUrl) => {
+    const { repo, service } = makeService();
+    await expectApiError(
+      service.createExpense('t1', PROJECT, 'u1', { ...EXPENSE_INPUT, receiptUrl }),
+      400,
+      'RECEIPT_NOT_FOUND',
+    );
+    expect(repo.createExpense).not.toHaveBeenCalled();
+  });
+
+  it('rechaza un comprobante que no existe en la empresa, al crear y al cambiarlo', async () => {
+    const { repo, service } = makeService({
+      expenseReceiptExists: vi.fn().mockResolvedValue(false),
+      findExpenseReceiptUrl: vi.fn().mockResolvedValue('file:///antiguo.jpg'),
+    });
+    await expectApiError(service.createExpense('t1', PROJECT, 'u1', EXPENSE_INPUT), 400, 'RECEIPT_NOT_FOUND');
+    await expectApiError(service.updateExpense('t1', PROJECT, 'e1', EXPENSE_INPUT), 400, 'RECEIPT_NOT_FOUND');
+    expect(repo.expenseReceiptExists).toHaveBeenCalledWith('t1', PROJECT, RECEIPT_ID);
+    expect(repo.updateExpense).not.toHaveBeenCalled();
+  });
+
+  it('al editar conserva una referencia antigua que no cambia', async () => {
+    const { service } = makeService({
+      findExpenseReceiptUrl: vi.fn().mockResolvedValue('file:///antiguo.jpg'),
+      updateExpense: vi.fn().mockResolvedValue(expense({})),
+    });
+    await expect(
+      service.updateExpense('t1', PROJECT, 'e1', { ...EXPENSE_INPUT, receiptUrl: 'file:///antiguo.jpg' }),
+    ).resolves.toBeDefined();
+  });
+
+  const approved = [{ name: 'Demolición', items: [{ quantity: 2, unitCostInternal: 500 }] }];
+  const locked = (existing: CostingChapter[] = []) =>
+    makeService({
+      findApprovedBudgetChapters: vi.fn().mockResolvedValue(approved),
+      listChapters: vi.fn().mockResolvedValue(existing),
+    });
+
+  it.each([
+    ['sección nueva con costo', 'Extra', 100, []],
+    ['costo distinto al del presupuesto', 'Demolicion', 9999, []],
+    ['sección ya trasladada', 'Demolicion', 1000, [chapter({ name: 'Demolición' })]],
+  ])('presupuesto aprobado: %s -> 409 BUDGET_LOCKED', async (_l, name, baseCost, existing) => {
+    const { repo, service } = locked(existing);
+    await expectApiError(
+      service.createChapter('t1', PROJECT, { name, baseCost, orderIndex: null }),
+      409,
+      'BUDGET_LOCKED',
+    );
+    expect(repo.createChapter).not.toHaveBeenCalled();
+  });
+
+  it('presupuesto aprobado: admite sección sin costo y el traslado de una sección del presupuesto', async () => {
+    const { repo, service } = locked();
+    await service.createChapter('t1', PROJECT, { name: 'Imprevistos', baseCost: 0, orderIndex: null });
+    await service.createChapter('t1', PROJECT, { name: 'demolicion', baseCost: 1000, orderIndex: null });
+    expect(repo.createChapter).toHaveBeenCalledTimes(2);
+  });
+
+  it('aprobar o rechazar una orden ya resuelta -> 409 CHANGE_ORDER_NOT_PENDING', async () => {
+    const { service } = makeService({
+      updateChangeOrderStatus: vi.fn().mockResolvedValue(null),
+      changeOrderExists: vi.fn().mockResolvedValue(true),
+    });
+    for (const status of ['approved', 'rejected'] as const) {
+      await expectApiError(
+        service.updateChangeOrderStatus('t1', PROJECT, 'co1', status, status === 'approved' ? SIGNATURE : null),
+        409,
+        'CHANGE_ORDER_NOT_PENDING',
+      );
+    }
+  });
+});
+
+describe('RN-002: aprobación interna de órdenes de cambio', () => {
+  it('sin firma no se aprueba y no toca el repositorio', async () => {
+    const { repo, service } = makeService();
+    await expect(service.updateChangeOrderStatus('t1', PROJECT, 'co1', 'approved', null)).rejects.toMatchObject({
+      code: 'SIGNATURE_REQUIRED',
+    });
+    expect(repo.updateChangeOrderStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CostingService: aprobaciones y solicitudes', () => {
+  it('los gastos pendientes o rechazados no cuentan como ejecutado', async () => {
+    const { service } = makeService({
+      listExpenses: vi.fn().mockResolvedValue([
+        expense({ id: 'a', amount: 10 }),
+        expense({ id: 'b', amount: 20, approvalStatus: 'pending' }),
+        expense({ id: 'c', amount: 40, approvalStatus: 'rejected' }),
+      ]),
+    });
+    expect((await service.getProjectCosting('t1', 'p1')).summary).toMatchObject({ totalSpent: 10, pendingSpent: 20 });
+  });
+
+  it('solo se revisa un gasto pendiente', async () => {
+    const { service } = makeService({ reviewExpense: vi.fn().mockResolvedValue(null) });
+    await expect(service.reviewExpense('t1', 'p1', 'e1', 'approved', 'u1')).rejects.toMatchObject({
+      code: 'EXPENSE_NOT_PENDING',
+    });
+  });
+
+  it('cotizar una orden ya resuelta es 409', async () => {
+    const { service } = makeService({
+      quoteChangeOrder: vi.fn().mockResolvedValue(null),
+      changeOrderExists: vi.fn().mockResolvedValue(true),
+    });
+    await expect(service.quoteChangeOrder('t1', 'p1', 'co', { costAmount: 1, saleAmount: 2 })).rejects.toMatchObject({
+      code: 'CHANGE_ORDER_NOT_PENDING',
+    });
   });
 });

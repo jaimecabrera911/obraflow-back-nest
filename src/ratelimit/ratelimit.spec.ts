@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   clientIp,
   emailOrIpKey,
@@ -34,19 +34,25 @@ describe('RateLimitService', () => {
 });
 
 describe('claves de rate limit (ClientIP, EmailOrIPKey, TenantOrIPKey)', () => {
-  it('clientIp usa el primer X-Forwarded-For, luego True-Client-IP, X-Real-IP y el socket', () => {
-    expect(
-      clientIp(
-        fakeReq({ headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' } }),
-      ),
-    ).toBe('203.0.113.9');
-    expect(
-      clientIp(fakeReq({ headers: { 'true-client-ip': '198.51.100.2' } })),
-    ).toBe('198.51.100.2');
-    expect(
-      clientIp(fakeReq({ headers: { 'x-real-ip': '198.51.100.3' } })),
-    ).toBe('198.51.100.3');
-    expect(clientIp(fakeReq({ remote: '198.51.100.7' }))).toBe('198.51.100.7');
+  it('clientIp ignora los encabezados si no hay proxies de confianza', () => {
+    const spoofed: Record<string, string>[] = [
+      { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' },
+      { 'true-client-ip': '198.51.100.2' },
+      { 'x-real-ip': '198.51.100.3' },
+    ];
+    for (const headers of spoofed)
+      expect(clientIp(fakeReq({ headers, remote: '198.51.100.7' }))).toBe('198.51.100.7');
+  });
+
+  it('clientIp toma la n-ésima entrada desde la derecha según TRUSTED_PROXY_HOPS', () => {
+    const req = fakeReq({ headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9, 10.0.0.1' }, remote: '10.0.0.2' });
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
+    expect(clientIp(req)).toBe('10.0.0.1');
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '2');
+    expect(clientIp(req)).toBe('203.0.113.9');
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '9');
+    expect(clientIp(req)).toBe('10.0.0.2');
+    vi.unstubAllEnvs();
   });
 
   it('emailOrIpKey normaliza el email del cuerpo; sin email usa la IP', () => {

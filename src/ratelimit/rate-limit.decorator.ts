@@ -14,6 +14,8 @@ export interface RateLimitRule {
   limit: number;
   windowMs: number;
   key: RateLimitKey;
+  /** La ruta usa solo sus propios límites: el global por IP no cuenta ni la frena. */
+  replacesGlobal?: boolean;
 }
 
 export const RATE_LIMIT_KEY = 'ratelimit:rules';

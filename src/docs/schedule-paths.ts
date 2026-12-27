@@ -171,7 +171,7 @@ export function schedulePaths(): M {
       patch: opSpec(
         'CRM Cronograma',
         'Actualiza una tarea',
-        'Actualiza únicamente los campos editables; parentId no se puede cambiar. chapterName es legado y se ignora. Un cambio de status en una tarea raíz la reubica al final de la columna destino. progressPct se rechaza (409 TASK_HAS_CHILDREN) en una tarea raíz con subtareas, ya que su progreso efectivo se deriva del promedio de sus subtareas directas.',
+        'Permisos: schedule.manage, o schedule.progress (solo para reportar avance). Actualiza únicamente los campos editables; parentId no se puede cambiar. chapterName es legado y se ignora. Un cambio de status en una tarea raíz la reubica al final de la columna destino. progressPct se rechaza (409 TASK_HAS_CHILDREN) en una tarea raíz con subtareas, ya que su progreso efectivo se deriva del promedio de sus subtareas directas.',
         true,
         [
           pathUUID('projectId', 'ID del proyecto', projectID),

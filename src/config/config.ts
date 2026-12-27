@@ -33,6 +33,7 @@ const CONFIGURATION_KEYS = [
   'MAIL_TRANSPORT',
   'SMTP_URL',
   'DEFAULT_CURRENCY',
+  'TRUSTED_PROXY_HOPS',
 ];
 
 const CURRENCY_RE = /^[A-Z]{3}$/;
@@ -134,6 +135,12 @@ export function loadConfig(
     errs.push(
       `DEFAULT_CURRENCY must be a 3-letter ISO code (got ${quote(defaultCurrency)})`,
     );
+  }
+
+  const hopsStr = get('TRUSTED_PROXY_HOPS', '0');
+  const hops = atoi(hopsStr);
+  if (hops === null || hops < 0) {
+    errs.push(`TRUSTED_PROXY_HOPS must be a non-negative integer (got ${quote(hopsStr)})`);
   }
 
   if (errs.length > 0) {

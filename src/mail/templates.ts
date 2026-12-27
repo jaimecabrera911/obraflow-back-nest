@@ -30,10 +30,17 @@ export const INVITATION_TEMPLATE = `<p>Hola,</p>
 <p>Este enlace es válido durante 7 días. Si no esperabas esta invitación, puedes ignorar este mensaje.</p>
 `;
 
+export const NOTIFICATION_TEMPLATE = `<p>Hola {{.Name}},</p>
+<p><strong>{{.Title}}</strong></p>
+<p>{{.Body}}</p>
+<p>Ingresa a ObraFlow para ver el detalle.</p>
+`;
+
 export const MAIL_TEMPLATES = {
   'verify-email': VERIFY_EMAIL_TEMPLATE,
   'reset-password': RESET_PASSWORD_TEMPLATE,
   invitation: INVITATION_TEMPLATE,
+  notification: NOTIFICATION_TEMPLATE,
 } as const;
 
 export type MailTemplateName = keyof typeof MAIL_TEMPLATES;

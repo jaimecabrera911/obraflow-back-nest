@@ -7,6 +7,9 @@ import { BranchesModule } from './branches/branches.module.js';
 import { BudgetsModule } from './budgets/budgets.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { ApiErrorFilter } from './common/http/api-error.filter.js';
+import { OBSERVE_PRIVACY } from './common/observability/portal-tokens.js';
+import { CloseoutModule } from './closeout/closeout.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { CostingModule } from './costing/costing.module.js';
 import { CrmActivitiesModule } from './crm/activities/activities.module.js';
@@ -24,6 +27,8 @@ import { InvitationsModule } from './invitations/invitations.module.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { PortalModule } from './portal/portal.module.js';
+import { PublicQuoteModule } from './public-quote/public-quote.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { RateLimitGuard } from './ratelimit/rate-limit.guard.js';
@@ -49,6 +54,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'obraflow-back-nest',
+      ...OBSERVE_PRIVACY,
     }),
 
     // Núcleo (no tocar salvo para el core).
@@ -82,9 +88,13 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PaymentsModule,
     DailyLogsModule,
     CostingModule,
+    CloseoutModule,
+    NotificationsModule,
     ScheduleModule,
     TimeclockModule,
     CommentsModule,
+    PortalModule,
+    PublicQuoteModule,
     DocsModule,
   ],
   controllers: [AppController],

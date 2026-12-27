@@ -3430,7 +3430,7 @@ export function crmProjectPaths(): M {
       get: opSpec(
         'Presupuestos',
         'Lista los presupuestos del tenant',
-        'Devuelve los presupuestos de obra (capítulos, partidas, esquema IVA/AIU y firma).',
+        'Devuelve los presupuestos de obra (capítulos, partidas, esquema IVA/AIU y firma). sentAt, openedAt, changesRequestedAt, changeRequestedBy y changeRequestComment se omiten si no aplican; el comentario tampoco llega sin budgets.margins.view (RN-001). El código de la obra creada al aprobar usa el consecutivo P0000001 de la empresa.',
         true,
         [
           queryParam('dealId', 'Filtrar por trato CRM', {

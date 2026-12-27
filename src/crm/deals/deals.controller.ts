@@ -31,6 +31,8 @@ import {
   type UpdateDealBody,
 } from './deals.schemas.js';
 import { DealsService } from './deals.service.js';
+import { canViewMargins, forViewer } from '../../security/margin-redaction.js';
+import { redactDeal, redactDealList, redactKanban } from '../shared/redaction.js';
 
 /** Valida el :id como lo hace httpx.ParseUUID en Go (400 VALIDATION_ERROR, path "id"). */
 class DealIdPipe implements PipeTransform<string, string> {
@@ -49,25 +51,25 @@ export class DealsController {
 
   @RequirePermissions('crm.deals.view')
   @Get()
-  list(
+  async list(
     @CurrentAuth() auth: AuthContext,
     @Query(new ZodValidationPipe(ListDealsQuerySchema)) query: ListDealsQuery,
   ) {
-    return this.deals.listDeals(auth.tenantId, query);
+    return forViewer(auth, await this.deals.listDeals(auth.tenantId, query), redactDealList);
   }
 
   @RequirePermissions('crm.deals.view')
   @Get('kanban')
-  kanban(
+  async kanban(
     @CurrentAuth() auth: AuthContext,
     @Query(new ZodValidationPipe(KanbanQuerySchema)) query: KanbanQuery,
   ) {
-    return this.deals.kanban(auth.tenantId, query.branchId);
+    return forViewer(auth, await this.deals.kanban(auth.tenantId, query.branchId), redactKanban);
   }
 
   @RequirePermissions('crm.deals.manage')
   @Post()
-  create(
+  async create(
     @CurrentAuth() auth: AuthContext,
     @Body(
       new JsonBodyTypesPipe(CREATE_DEAL_JSON_TYPES),
@@ -75,21 +77,21 @@ export class DealsController {
     )
     body: CreateDealBody,
   ) {
-    return this.deals.createDeal(auth.tenantId, body);
+    return forViewer(auth, await this.deals.createDeal(auth.tenantId, body), redactDeal);
   }
 
   @RequirePermissions('crm.deals.view')
   @Get(':id')
-  getById(
+  async getById(
     @CurrentAuth() auth: AuthContext,
     @Param('id', DealIdPipe) id: string,
   ) {
-    return this.deals.getDealById(auth.tenantId, id);
+    return forViewer(auth, await this.deals.getDealById(auth.tenantId, id), redactDeal);
   }
 
   @RequirePermissions('crm.deals.manage')
   @Patch(':id')
-  update(
+  async update(
     @CurrentAuth() auth: AuthContext,
     @Param('id', DealIdPipe) id: string,
     @Body(
@@ -98,13 +100,15 @@ export class DealsController {
     )
     body: UpdateDealBody,
   ) {
-    return this.deals.updateDeal(auth.tenantId, id, body);
+    // RN-001: sin ver el valor estimado tampoco se cambia (llegaría el 0 redactado).
+    const changes = canViewMargins(auth) ? body : { ...body, estimatedValue: undefined };
+    return forViewer(auth, await this.deals.updateDeal(auth.tenantId, id, changes), redactDeal);
   }
 
   @RequirePermissions('crm.deals.manage')
   @HttpCode(200)
   @Post(':id/stage')
-  moveStage(
+  async moveStage(
     @CurrentAuth() auth: AuthContext,
     @Param('id', DealIdPipe) id: string,
     @Body(
@@ -113,6 +117,7 @@ export class DealsController {
     )
     body: MoveStageBody,
   ) {
-    return this.deals.moveStage(auth.tenantId, id, body.stage, body.lostReason);
+    const deal = await this.deals.moveStage(auth.tenantId, id, body.stage, body.lostReason);
+    return forViewer(auth, deal, redactDeal);
   }
 }

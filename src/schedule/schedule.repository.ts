@@ -5,7 +5,7 @@ import { DatabaseService } from '../database/database.service.js';
 import type { DbTx } from '../database/transaction.js';
 import type { Assignee, Comment, Task } from './schedule.types.js';
 import type { SaveInput, PatchInput } from './schedule.schemas.js';
-import { MAX_COMMENTS_PER_TASK } from './schedule.validation.js';
+import { MAX_COMMENTS_PER_TASK, statusForProgress } from './schedule.validation.js';
 
 /**
  * Columnas de una tarea. Mismo SQL que el Go; los alias evitan nombres repetidos
@@ -71,6 +71,27 @@ export function toTask(row: TaskRow): Task {
     description: row.description,
     comments,
   };
+}
+
+/** El estado de la tarea padre sigue el avance promedio de sus subtareas. */
+async function syncParentStatus(tx: DbTx, tenantId: string, projectId: string, parentId: string): Promise<void> {
+  const parent = (
+    await tx.query<{ status: string; average: number | null }>(
+      `SELECT p.status, (SELECT ROUND(AVG(c.progress_pct))::int FROM project_schedule_tasks c WHERE c.parent_id = p.id AND c.tenant_id = p.tenant_id) AS average
+       FROM project_schedule_tasks p WHERE p.id = $1 AND p.project_id = $2 AND p.tenant_id = $3`,
+      [parentId, projectId, tenantId],
+    )
+  ).rows[0];
+  if (parent?.average == null) return;
+  const status = statusForProgress(parent.average, parent.status);
+  if (status === parent.status) return;
+  await tx.query(
+    `UPDATE project_schedule_tasks SET status = $1, updated_at = now(),
+       position = (SELECT COALESCE(MAX(position), -1) + 1 FROM project_schedule_tasks WHERE tenant_id = $3 AND project_id = $4 AND parent_id IS NULL AND status = $1)
+     WHERE id = $2 AND tenant_id = $3 AND project_id = $4`,
+    [status, parentId, tenantId, projectId],
+  );
+  await renumberColumn(tx, tenantId, projectId, parent.status);
 }
 
 /** undefined (omitido) y null se guardan como NULL. */
@@ -186,7 +207,7 @@ export class ScheduleRepository {
 
       // assigned_user_id y description usan la bandera "enviado" para distinguir omitido de null (limpiar).
       const updated = await tx.query<{ status: string }>(
-        `UPDATE project_schedule_tasks SET title = COALESCE($4, title), start_date = COALESCE($5::date, start_date), end_date = COALESCE($6::date, end_date), progress_pct = COALESCE($7, progress_pct), status = COALESCE($8, status), assigned_user_id = CASE WHEN $9::boolean THEN $10::uuid ELSE assigned_user_id END, description = CASE WHEN $11::boolean THEN $12::text ELSE description END, updated_at = now() WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND COALESCE($5::date, start_date) <= COALESCE($6::date, end_date) RETURNING status`,
+        `UPDATE project_schedule_tasks SET title = COALESCE($4, title), start_date = COALESCE($5::date, start_date), end_date = COALESCE($6::date, end_date), progress_pct = COALESCE($7, progress_pct), status = CASE WHEN $7::int IS NULL THEN COALESCE($8, status) WHEN $7::int >= 100 THEN 'completed' WHEN COALESCE($8, status) = 'delayed' THEN 'delayed' WHEN $7::int = 0 THEN 'pending' ELSE 'in_progress' END, assigned_user_id = CASE WHEN $9::boolean THEN $10::uuid ELSE assigned_user_id END, description = CASE WHEN $11::boolean THEN $12::text ELSE description END, updated_at = now() WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND COALESCE($5::date, start_date) <= COALESCE($6::date, end_date) RETURNING status`,
         [
           taskId,
           projectId,
@@ -222,6 +243,9 @@ export class ScheduleRepository {
           [next.rows[0].next_position, taskId, projectId, tenantId],
         );
         await renumberColumn(tx, tenantId, projectId, oldStatus);
+      }
+      if (parentId !== null && input.progressPct !== undefined) {
+        await syncParentStatus(tx, tenantId, projectId, parentId);
       }
       return this.findTask(tx, tenantId, projectId, taskId);
     });

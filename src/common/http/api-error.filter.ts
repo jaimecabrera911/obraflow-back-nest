@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { scrubPortalTokens } from '../observability/portal-tokens.js';
 import { ApiError, toErrorBody } from './api-error.js';
 import { RequestMeta } from './request-meta.js';
 
@@ -43,7 +44,7 @@ export class ApiErrorFilter implements ExceptionFilter {
         exception.message,
       );
     } else {
-      logger.error(exception);
+      logger.error(scrubPortalTokens(exception instanceof Error ? (exception.stack ?? exception.message) : String(exception)));
       apiError = new ApiError(500, 'INTERNAL_ERROR', 'Error interno');
     }
 

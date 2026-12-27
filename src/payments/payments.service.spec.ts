@@ -148,3 +148,22 @@ describe('PaymentsService', () => {
     ).resolves.toEqual({ id: 'pay1', amount: 1000, method: 'Efectivo', date: '2026-12-19' });
   });
 });
+
+describe('PaymentsService: órdenes de cambio', () => {
+  const repo = () => ({
+    findProject: vi.fn().mockResolvedValue(project),
+    listProjects: vi.fn().mockResolvedValue([project]),
+    findBudgetsByIds: vi.fn().mockResolvedValue(new Map()),
+    listPayments: vi.fn().mockResolvedValue([payment]),
+    listPaymentsForProjects: vi.fn().mockResolvedValue(new Map([['p1', [payment]]])),
+    approvedChangeOrderTotals: vi.fn().mockResolvedValue(new Map([['p1', 5000]])),
+  });
+
+  it('entran en el resumen, el detalle y el estado de cuenta', async () => {
+    const s = svc(repo());
+    const expected = { contractTotal: 5000, changeOrdersTotal: 5000, pendingBalance: 4000 };
+    expect((await s.overview('t1')).items[0]).toMatchObject(expected);
+    expect(await s.detail('t1', 'p1')).toMatchObject(expected);
+    expect((await s.statementInput('t1', 'p1')).contractValue).toBe(5000);
+  });
+});

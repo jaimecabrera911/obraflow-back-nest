@@ -137,3 +137,10 @@ export function hasAnyPatchField(input: PatchInput): boolean {
     input.description !== undefined
   );
 }
+
+/** El estado sigue al avance; una tarea marcada como retrasada lo conserva mientras no llegue al 100%. */
+export function statusForProgress(progressPct: number, current: string): string {
+  if (progressPct >= 100) return 'completed';
+  if (current === 'delayed') return 'delayed';
+  return progressPct <= 0 ? 'pending' : 'in_progress';
+}

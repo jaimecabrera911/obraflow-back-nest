@@ -1,34 +1,32 @@
 import type { Budget } from './budgets.repository.js';
 
-const round2 = (v: number): number => Math.round((v + Number.EPSILON) * 100) / 100;
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+/** Campos de una partida que son costo o margen: se guardan y se restauran. */
+const HIDDEN_ITEM_KEYS = ['unitCostInternal', 'marginPercentage', 'unit_cost_internal', 'margin_percentage'];
+const PRICE_ALIASES = ['unitSalePrice', 'unitPrice', 'totalPrice', 'saleSubtotal', 'directSubtotal'];
 
 /**
- * Versión de un presupuesto para quien no tiene budgets.margins.view (RN-001: el residente no ve costos
- * internos ni márgenes). En IVA/exento el costo unitario pasa a ser el precio de venta y el margen 0: los
- * totales del cliente no cambian. En AIU el costo directo es la base contractual visible por naturaleza.
+ * Versión de un presupuesto para quien no tiene budgets.margins.view (RN-001): costos, márgenes, precios de
+ * venta, porcentajes A.I.U. y comisión viajan en 0 en cualquier esquema tributario. Cantidades, partidas,
+ * IVA y acuerdos de pago (porcentajes, sin importes) se conservan.
  */
 export function redactBudget(budget: Budget): Budget {
-  const base = { ...budget, sellerCommissionPercentage: 0 };
-  if (budget.taxScheme === 'aiu') return base;
+  // El comentario del cliente es texto libre y puede citar precios de venta.
+  const { changeRequestComment: _hidden, ...visible } = budget;
   return {
-    ...base,
+    ...visible,
+    adminPercentage: 0,
+    contingencyPercentage: 0,
+    utilityPercentage: 0,
+    sellerCommissionPercentage: 0,
     chapters: budget.chapters.map((chapter) => {
-      if (!chapter || typeof chapter !== 'object') return chapter;
-      const ch = chapter as Record<string, unknown>;
-      if (!Array.isArray(ch.items)) return ch;
+      if (!isObj(chapter) || !Array.isArray(chapter.items)) return chapter;
       return {
-        ...ch,
-        items: ch.items.map((item) => {
-          if (!item || typeof item !== 'object') return item;
-          const it = item as Record<string, unknown>;
-          const cost = num(it.unitCostInternal) || num(it.unit_cost_internal);
-          const margin = num(it.marginPercentage) || num(it.margin_percentage);
-          const sale = round2(cost * (1 + margin / 100));
-          const { unit_cost_internal: _a, margin_percentage: _b, ...rest } = it;
-          void _a;
-          void _b;
-          return { ...rest, unitCostInternal: sale, marginPercentage: 0 };
+        ...chapter,
+        items: chapter.items.map((item) => {
+          if (!isObj(item)) return item;
+          const out: Raw = { ...item, unitCostInternal: 0, marginPercentage: 0 };
+          for (const key of ['unit_cost_internal', 'margin_percentage', ...PRICE_ALIASES]) delete out[key];
+          return out;
         }),
       };
     }),
@@ -38,11 +36,16 @@ export function redactBudget(budget: Budget): Budget {
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
+type Restorable = Pick<
+  Budget,
+  'chapters' | 'sellerCommissionPercentage' | 'adminPercentage' | 'contingencyPercentage' | 'utilityPercentage'
+>;
+
 /**
- * Al guardar sin budgets.margins.view el cliente solo conoce precios redactados: las partidas que ya existían
- * recuperan su costo y margen reales; la comisión también. Así guardar o firmar nunca pisa datos internos.
+ * Al guardar sin budgets.margins.view el cliente solo conoce datos redactados: las partidas que ya existían
+ * recuperan su costo y margen reales; los porcentajes y la comisión también. Guardar o firmar no pisa datos.
  */
-export function restoreHiddenFields<T extends { chapters: unknown[]; sellerCommissionPercentage: number }>(
+export function restoreHiddenFields<T extends Restorable>(
   stored: Budget,
   incoming: T,
 ): T {
@@ -60,12 +63,19 @@ export function restoreHiddenFields<T extends { chapters: unknown[]; sellerCommi
         const old = storedItems.get(it.id);
         if (!old) return it;
         const restored: Raw = { ...it };
-        for (const key of ['unitCostInternal', 'marginPercentage', 'unit_cost_internal', 'margin_percentage'])
+        for (const key of HIDDEN_ITEM_KEYS)
           if (key in old) restored[key] = old[key];
           else delete restored[key];
         return restored;
       }),
     };
   });
-  return { ...incoming, chapters, sellerCommissionPercentage: stored.sellerCommissionPercentage };
+  return {
+    ...incoming,
+    chapters,
+    adminPercentage: stored.adminPercentage,
+    contingencyPercentage: stored.contingencyPercentage,
+    utilityPercentage: stored.utilityPercentage,
+    sellerCommissionPercentage: stored.sellerCommissionPercentage,
+  };
 }

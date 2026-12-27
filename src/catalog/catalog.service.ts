@@ -57,6 +57,13 @@ export class CatalogService {
     return this.repo.list(tenantId, { category: '', search: '' });
   }
 
+  async get(tenantId: string, id: string): Promise<CatalogItem> {
+    const items = await this.repo.list(tenantId, { category: '', search: '' });
+    const item = items.find((it) => it.id === id);
+    if (!item) throw itemNotFound();
+    return item;
+  }
+
   async update(
     tenantId: string,
     id: string,

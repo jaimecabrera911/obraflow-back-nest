@@ -77,6 +77,19 @@ export class PaymentsRepository {
     return new Map(rows.map((row) => [row.id, row]));
   }
 
+  /** Valor de venta (nunca costo) de las órdenes de cambio aprobadas, por obra. */
+  async approvedChangeOrderTotals(tenantId: string, projectIds: string[]): Promise<Map<string, number>> {
+    if (projectIds.length === 0) return new Map();
+    const { rows } = await this.db.query<{ project_id: string; total: number | string }>(
+      `SELECT project_id, SUM(sale_amount) AS total
+       FROM project_change_orders
+       WHERE tenant_id = $1 AND project_id = ANY($2::uuid[]) AND status = 'approved'
+       GROUP BY project_id`,
+      [tenantId, projectIds],
+    );
+    return new Map(rows.map((row) => [row.project_id, Number(row.total)]));
+  }
+
   async findBank(
     tenantId: string,
     bankId: string,

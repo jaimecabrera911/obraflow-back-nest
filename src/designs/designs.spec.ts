@@ -25,7 +25,7 @@ const DESIGN_ID = '11111111-1111-4111-8111-111111111111';
 const DEAL_ID = 'f7a8b9c0-1d2e-4f3a-8b4c-5d6e7f8a9b0c';
 const PHOTO_ID = '22222222-2222-4222-8222-222222222222';
 const TENANT = 'tenant-1';
-const auth = new AuthContext('u1', TENANT, 's1', 'r1', new Set());
+const auth = new AuthContext('u1', TENANT, 's1', 'r1', new Set(['budgets.margins.view']));
 
 const JPEG = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
@@ -214,7 +214,8 @@ describe('designs: CRUD (portado de designs_test.go)', () => {
     const insertParams = query.mock.calls[1][1] as unknown[];
     expect(insertParams[0]).toBe(DESIGN_ID);
     expect(insertParams[1]).toBe(TENANT);
-    expect(insertParams[10]).toBe('u1');
+    expect(insertParams[3]).toBeNull(); // project_id
+    expect(insertParams[11]).toBe('u1');
   });
 
   it('create: id duplicado -> 409 CONFLICT', async () => {

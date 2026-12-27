@@ -33,7 +33,7 @@ const paymentIdPipe = new UuidParamPipe(PAYMENT_ID_MESSAGE);
 export class LegacyProjectPaymentsController {
   constructor(private readonly service: PaymentsService) {}
 
-  @RequirePermissions('projects.view')
+  @RequirePermissions('payments.view')
   @Get(':id/payments')
   async list(
     @CurrentAuth() auth: AuthContext,

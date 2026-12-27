@@ -10,7 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
-import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
+import { CurrentAuth, RequireAnyPermissions, RequirePermissions } from '../security/decorators.js';
+import { ApiError } from '../common/http/api-error.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { StrictJsonBodyPipe, UuidParamPipe } from './decode.pipes.js';
 import { ScheduleService } from './schedule.service.js';
@@ -29,6 +30,16 @@ import type {
 
 const PROJECT_ID_MESSAGE = 'El ID del proyecto debe ser un UUID válido';
 const TASK_ID_MESSAGE = 'El ID de la tarea debe ser un UUID válido';
+
+/** El estado enviado junto al avance se descarta: el servidor lo deriva del porcentaje. */
+function allowedPatch(auth: AuthContext, body: PatchInput): PatchInput {
+  if (auth.hasPermission('schedule.manage')) return body;
+  const extra = Object.keys(body).filter((key) => key !== 'progressPct' && key !== 'status');
+  if (body.progressPct === undefined || extra.length > 0) {
+    throw new ApiError(403, 'FORBIDDEN', 'Solo puedes actualizar el avance de la tarea');
+  }
+  return { progressPct: body.progressPct };
+}
 
 /**
  * Rutas del cronograma (prefijo api/v1 lo aplica main.ts). Ninguna es pública.
@@ -61,7 +72,8 @@ export class ScheduleController {
     return this.service.create(auth.tenantId, projectId, body);
   }
 
-  @RequirePermissions('schedule.manage')
+  /** Con solo schedule.progress (residente de obra) se puede reportar avance y nada más. */
+  @RequireAnyPermissions('schedule.manage', 'schedule.progress')
   @Patch(':taskId')
   update(
     @CurrentAuth() auth: AuthContext,
@@ -70,7 +82,7 @@ export class ScheduleController {
     @Param('taskId', new UuidParamPipe(TASK_ID_MESSAGE)) taskId: string,
     @Body(new StrictJsonBodyPipe(PatchInputSchema)) body: PatchInput,
   ) {
-    return this.service.update(auth.tenantId, projectId, taskId, body);
+    return this.service.update(auth.tenantId, projectId, taskId, allowedPatch(auth, body));
   }
 
   @RequirePermissions('schedule.manage')

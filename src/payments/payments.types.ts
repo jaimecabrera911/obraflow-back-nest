@@ -84,6 +84,8 @@ export interface PaymentsOverviewProject {
 export interface PaymentsOverviewItem {
   project: PaymentsOverviewProject;
   contractTotal: number;
+  /** Venta de órdenes de cambio aprobadas, ya incluida en contractTotal. */
+  changeOrdersTotal: number;
   totalPaid: number;
   pendingBalance: number;
   overdueAmount: number;
@@ -101,6 +103,8 @@ export interface PaymentsOverviewResponse {
 export interface PaymentsProjectDetail {
   project: PaymentsOverviewProject;
   contractTotal: number;
+  /** Venta de órdenes de cambio aprobadas, ya incluida en contractTotal. */
+  changeOrdersTotal: number;
   totalPaid: number;
   pendingBalance: number;
   overdueAmount: number;
@@ -136,6 +140,8 @@ export interface PaymentForCalc {
 
 export interface PaymentsCalcResult {
   contractTotal: number;
+  /** Venta de órdenes de cambio aprobadas, ya incluida en contractTotal. */
+  changeOrdersTotal: number;
   totalPaid: number;
   pendingBalance: number;
   overdueAmount: number;

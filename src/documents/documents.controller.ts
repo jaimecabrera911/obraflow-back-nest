@@ -25,7 +25,8 @@ const ID = (what: string) => new UuidParamPipe(`El ID ${what} debe ser un UUID v
 export class DocumentsController {
   constructor(private readonly service: DocumentsService) {}
 
-  @RequirePermissions('budgets.view')
+  // RN-001: la propuesta comercial lleva precios de venta.
+  @RequirePermissions('budgets.view', 'budgets.margins.view')
   @Get('budgets/:id/proposal.pdf')
   async proposal(
     @CurrentAuth() auth: AuthContext,

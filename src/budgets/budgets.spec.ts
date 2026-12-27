@@ -214,9 +214,10 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
   });
 
   it('create OK: 201 en draft con taxScheme aiu, sin tocar proyectos', async () => {
-    const { db, query } = fakeDb();
+    const { db, query, txQuery } = fakeDb();
     query.mockResolvedValueOnce(rows([{ exists: true }]));
-    query.mockResolvedValueOnce(rows([budgetRow()]));
+    txQuery.mockResolvedValueOnce(rows([{ seq: 1 }])); // consecutivo PRE
+    txQuery.mockResolvedValueOnce(rows([budgetRow()]));
     const body = runPipes(BudgetCreatePipes, {
       id: BUDGET_ID,
       leadId: DEAL_ID,
@@ -232,12 +233,16 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
     expect(out.dealId).toBe(DEAL_ID);
     expect(out.status).toBe('draft');
     expect(out.taxScheme).toBe('aiu');
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(1); // solo el trato: un borrador no crea obra
+    expect(txQuery).toHaveBeenCalledTimes(2);
+    expect(txQuery.mock.calls[1][0]).toContain('INSERT INTO budgets');
+    expect(txQuery.mock.calls[1][1]).toContain('PRE000001');
   });
 
   it('create: id duplicado -> 409 CONFLICT', async () => {
-    const { db, query } = fakeDb();
-    query.mockRejectedValueOnce(
+    const { db, txQuery } = fakeDb();
+    txQuery.mockResolvedValueOnce(rows([{ seq: 1 }]));
+    txQuery.mockRejectedValueOnce(
       Object.assign(new Error('dup'), { code: '23505' }),
     );
     const body = runPipes(BudgetCreatePipes, {
@@ -270,18 +275,21 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
   it('update aprobado con firma: 200 y se crea la obra una sola vez', async () => {
     const { db, query, txQuery, transaction } = fakeDb();
     query.mockResolvedValueOnce(rows([{ exists: true }])); // trato
-    query.mockResolvedValueOnce(
+    txQuery.mockResolvedValueOnce(rows([{ proposal_code: 'PRO000001' }])); // ya tiene consecutivo
+    txQuery.mockResolvedValueOnce(
       rows([
         budgetRow({
           title: 'Cocina v2',
           status: 'approved',
           tax_scheme: 'iva',
           chapters: [],
-          signature: { signer_name: 'Mariana', terms_accepted: true },
+          signature: { signer_name: 'Mariana', signature_png_base64: 'data:image/png;base64,AA', terms_accepted: true },
         }),
       ]),
     );
     query.mockResolvedValueOnce(rows([{ exists: false }])); // no hay obra todavía
+    txQuery.mockResolvedValueOnce(rows([])); // cliente del trato: sin datos
+    txQuery.mockResolvedValueOnce(rows([{ project_number: 7 }])); // consecutivo de obra
     txQuery.mockResolvedValueOnce(rows([{ id: 'p1' }])); // INSERT projects
 
     const body = {
@@ -292,29 +300,32 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
       status: 'approved',
       taxScheme: 'iva',
       chapters: [],
-      signature: { signer_name: 'Mariana', terms_accepted: true },
+      signature: { signer_name: 'Mariana', signature_png_base64: 'data:image/png;base64,AA', terms_accepted: true },
     };
     const out = await build(db).update(auth, BUDGET_ID, body as never);
     expect(out.status).toBe('approved');
     expect(out.signature).toEqual({
       signer_name: 'Mariana',
+      signature_png_base64: 'data:image/png;base64,AA',
       terms_accepted: true,
     });
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(txQuery.mock.calls[0][1]).toEqual([
+    expect(transaction).toHaveBeenCalledTimes(2); // guardar y crear la obra
+    expect(txQuery.mock.calls[4][1]).toEqual([
       TENANT,
       BUDGET_ID,
-      expect.stringMatching(/^OBRA-\d+$/),
+      'P0000007',
       'Cocina v2',
       'Dirección por confirmar',
       'Mariana Silva',
       0,
+      null, // client_id
+      null, // branch_id
     ]);
   });
 
   it('update inexistente -> 404', async () => {
-    const { db, query } = fakeDb();
-    query.mockResolvedValueOnce(rows([])); // UPDATE
+    const { db, query, txQuery } = fakeDb();
+    txQuery.mockResolvedValueOnce(rows([])); // UPDATE
     query.mockResolvedValueOnce(rows([])); // findById
     const body = {
       title: 'Cocina v2',
@@ -338,8 +349,8 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
   });
 
   it('RN-004: aprobado y firmado no se edita ni se elimina -> 409 BUDGET_LOCKED', async () => {
-    const { db, query } = fakeDb();
-    query.mockResolvedValueOnce(rows([])); // UPDATE no toca filas aprobadas
+    const { db, query, txQuery } = fakeDb();
+    txQuery.mockResolvedValueOnce(rows([])); // UPDATE no toca filas aprobadas
     query.mockResolvedValueOnce(rows([budgetRow({ status: 'approved' })])); // findById
     const body = { title: 'Cocina v3', clientName: 'Mariana' };
     const err = await errorOf(() => build(db).update(auth, BUDGET_ID, body as never));
@@ -357,6 +368,7 @@ describe('budgets: obra al aprobar (cálculo de costos de EnsureProjectForApprov
   it('initial_budget es el costo directo truncado; cada capítulo suma su base; orden por índice o posición', async () => {
     const { db, query, txQuery } = fakeDb();
     query.mockResolvedValueOnce(rows([{ exists: false }]));
+    txQuery.mockResolvedValueOnce(rows([{ project_number: 1 }]));
     txQuery.mockResolvedValueOnce(rows([{ id: 'p1' }]));
     txQuery.mockResolvedValue(rows([]));
 
@@ -385,16 +397,16 @@ describe('budgets: obra al aprobar (cálculo de costos de EnsureProjectForApprov
     } as never);
 
     // 2.5*100 + 1*0.5 + 3*7 = 271.5 -> 271
-    expect(txQuery.mock.calls[0][1]?.[6]).toBe(271);
+    expect(txQuery.mock.calls[1][1]?.[6]).toBe(271);
     // capítulo 1: base 250.5 y orden 1; capítulo 2: base 21 y orden 2 (idx + 1)
-    expect(txQuery.mock.calls[1][1]).toEqual([
+    expect(txQuery.mock.calls[2][1]).toEqual([
       TENANT,
       'p1',
       1,
       '01. Preliminares',
       250.5,
     ]);
-    expect(txQuery.mock.calls[2][1]).toEqual([
+    expect(txQuery.mock.calls[3][1]).toEqual([
       TENANT,
       'p1',
       2,
@@ -418,6 +430,33 @@ describe('budgets: obra al aprobar (cálculo de costos de EnsureProjectForApprov
       status: 'approved',
       chapters: [],
     } as never);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('budgets: aprobar exige firma (RN-004)', () => {
+  it.each([
+    ['approved', undefined],
+    ['frozen', undefined],
+    ['approved', { signer_name: 'Ana' }],
+    ['approved', { signer_name: ' ', signature_png_base64: 'data:x' }],
+  ])('%s con firma %j -> 400 SIGNATURE_REQUIRED sin tocar la base', async (status, signature) => {
+    const { db, query, transaction } = fakeDb();
+    const body = runPipes(BudgetUpdatePipes, {
+      title: 'Cocina Integral',
+      clientName: 'Mariana',
+      status,
+      signature,
+    });
+    const controller = build(db);
+    for (const call of [
+      () => controller.create(auth, body as never),
+      () => controller.update(auth, BUDGET_ID, body as never),
+    ]) {
+      const err = await errorOf(call);
+      expect((err as { code?: string }).code).toBe('SIGNATURE_REQUIRED');
+    }
+    expect(query).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
   });
 });

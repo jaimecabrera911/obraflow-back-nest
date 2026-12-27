@@ -44,11 +44,12 @@ export class BudgetsController {
 
   @RequirePermissions('budgets.manage')
   @Post()
-  create(
+  async create(
     @CurrentAuth() auth: AuthContext,
     @Body(...BudgetCreatePipes) body: SaveBudgetInput,
   ): Promise<Budget> {
-    return this.service.create(auth.tenantId, auth.userId, body);
+    const budget = await this.service.create(auth.tenantId, auth.userId, body);
+    return auth.hasPermission('budgets.margins.view') ? budget : redactBudget(budget);
   }
 
   @RequirePermissions('budgets.view')

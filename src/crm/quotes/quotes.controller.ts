@@ -23,6 +23,9 @@ import {
   type UpdateQuoteBody,
 } from './quotes.schemas.js';
 import { QuotesService } from './quotes.service.js';
+import { ApiError } from '../../common/http/api-error.js';
+import { canViewMargins, forViewer } from '../../security/margin-redaction.js';
+import { redactQuote } from '../shared/redaction.js';
 
 /** Rutas de cotizaciones (internal/crm/quotes.go, RegisterRoutes). Todas exigen permisos; ninguna es pública. */
 @Controller('crm')
@@ -35,52 +38,59 @@ export class QuotesController {
     @Param('dealId', new UuidParamPipe(QUOTE_MESSAGES.dealId)) dealId: string,
     @CurrentAuth() auth: AuthContext,
   ) {
-    return { data: await this.quotes.listQuotes(auth.tenantId, dealId) };
+    const data = await this.quotes.listQuotes(auth.tenantId, dealId);
+    return { data: canViewMargins(auth) ? data : data.map(redactQuote) };
   }
 
   /** 201 por defecto de Nest (Go: httpx.WriteJSON 201). */
   @RequirePermissions('crm.quotes.manage')
   @Post('deals/:dealId/quotes')
-  createQuote(
+  async createQuote(
     @Param('dealId', new UuidParamPipe(QUOTE_MESSAGES.dealId)) dealId: string,
     @CurrentAuth() auth: AuthContext,
     @Body(new ZodValidationPipe(createQuoteSchema)) body: CreateQuoteBody,
   ) {
-    return this.quotes.createQuote(
+    const quote = await this.quotes.createQuote(
       auth.tenantId,
       dealId,
       toCreateQuoteInput(body),
     );
+    return forViewer(auth, quote, redactQuote);
   }
 
   @RequirePermissions('crm.quotes.view')
   @Get('quotes/:id')
-  getQuote(
+  async getQuote(
     @Param('id', new UuidParamPipe(QUOTE_MESSAGES.id)) id: string,
     @CurrentAuth() auth: AuthContext,
   ) {
-    return this.quotes.getQuote(auth.tenantId, id);
+    return forViewer(auth, await this.quotes.getQuote(auth.tenantId, id), redactQuote);
   }
 
   @RequirePermissions('crm.quotes.manage')
   @Patch('quotes/:id')
-  updateQuote(
+  async updateQuote(
     @Param('id', new UuidParamPipe(QUOTE_MESSAGES.id)) id: string,
     @CurrentAuth() auth: AuthContext,
     @Body(new ZodValidationPipe(updateQuoteSchema)) body: UpdateQuoteBody,
   ) {
-    return this.quotes.updateQuote(auth.tenantId, id, toUpdateQuoteInput(body));
+    const input = toUpdateQuoteInput(body);
+    // RN-001: quien recibe los precios en 0 no puede reescribir las partidas.
+    if (input.items && !canViewMargins(auth)) {
+      throw new ApiError(403, 'FORBIDDEN', 'No tienes permiso para modificar precios de la cotización');
+    }
+    return forViewer(auth, await this.quotes.updateQuote(auth.tenantId, id, input), redactQuote);
   }
 
   @RequirePermissions('crm.quotes.manage')
   @Post('quotes/:id/status')
   @HttpCode(200)
-  changeStatus(
+  async changeStatus(
     @Param('id', new UuidParamPipe(QUOTE_MESSAGES.id)) id: string,
     @CurrentAuth() auth: AuthContext,
     @Body(new ZodValidationPipe(changeQuoteStatusSchema))
     body: ChangeQuoteStatusBody,
   ) {
-    return this.quotes.changeStatus(auth.tenantId, id, body.status);
+    return forViewer(auth, await this.quotes.changeStatus(auth.tenantId, id, body.status), redactQuote);
   }
 }

@@ -1,3 +1,4 @@
+import type { DbTx } from '../database/transaction.js';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { escapeLike, isoUtc } from '../common/http/helpers.js';
@@ -24,6 +25,11 @@ export interface Budget {
   chapters: unknown[];
   paymentAgreements: unknown[];
   signature?: Record<string, unknown>;
+  sentAt?: string;
+  openedAt?: string;
+  changesRequestedAt?: string;
+  changeRequestComment?: string;
+  changeRequestedBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,6 +40,9 @@ export interface BudgetListQuery {
 }
 
 interface BudgetRow {
+  changes_requested_at?: string | null;
+  change_request_comment?: string | null;
+  change_requested_by?: string | null;
   id: string;
   code: string | null;
   proposal_code: string | null;
@@ -53,12 +62,14 @@ interface BudgetRow {
   chapters: unknown[] | null;
   payment_agreements: unknown[] | null;
   signature: Record<string, unknown> | null;
+  sent_at?: string | null;
+  opened_at?: string | null;
   created_at: string;
   updated_at: string;
 }
 
 /** Igual que selectCols del Go. `COALESCE` lleva alias `lead_id` para leerlo por nombre. */
-const SELECT_COLS = `id, code, proposal_code, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, payment_agreements, signature, created_at, updated_at`;
+const SELECT_COLS = `id, code, proposal_code, COALESCE(deal_id::text, lead_ref) AS lead_id, deal_id::text, client_name, title, version, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage, seller_name, chapters, payment_agreements, signature, sent_at, opened_at, changes_requested_at, change_request_comment, change_requested_by, created_at, updated_at`;
 
 const PROPOSAL_STATUSES = new Set(['sent', 'approved', 'frozen']);
 
@@ -83,6 +94,11 @@ function toBudget(row: BudgetRow): Budget {
     chapters: row.chapters ?? [],
     paymentAgreements: row.payment_agreements ?? [],
     ...(row.signature !== null ? { signature: row.signature } : {}),
+    ...(row.sent_at ? { sentAt: isoUtc(row.sent_at) } : {}),
+    ...(row.opened_at ? { openedAt: isoUtc(row.opened_at) } : {}),
+    ...(row.changes_requested_at ? { changesRequestedAt: isoUtc(row.changes_requested_at) } : {}),
+    ...(row.change_request_comment ? { changeRequestComment: row.change_request_comment } : {}),
+    ...(row.change_requested_by ? { changeRequestedBy: row.change_requested_by } : {}),
     createdAt: isoUtc(row.created_at),
     updatedAt: isoUtc(row.updated_at),
   };
@@ -231,9 +247,9 @@ export class BudgetsRepository {
 		INSERT INTO budgets (
 			id, code, proposal_code, tenant_id, deal_id, lead_ref, client_name, title, version, status, tax_scheme,
 			admin_percentage, contingency_percentage, utility_percentage, vat_percentage, seller_commission_percentage,
-			seller_name, chapters, payment_agreements, signature, created_by, created_at, updated_at
+			seller_name, chapters, payment_agreements, signature, created_by, created_at, updated_at, sent_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19::jsonb, $20::jsonb, $21, $22, $22)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19::jsonb, $20::jsonb, $21, $22, $22, $23)
 		RETURNING ${SELECT_COLS}`,
         [
           input.id ?? randomUUID(),
@@ -258,6 +274,7 @@ export class BudgetsRepository {
           nullableJson(input.signature),
           userId,
           new Date(),
+          input.status === 'sent' ? new Date() : null,
         ],
       );
       return toBudget(rows[0]);
@@ -308,6 +325,7 @@ export class BudgetsRepository {
 		    payment_agreements = $15::jsonb,
 		    signature = $16::jsonb,
 		    proposal_code = COALESCE(proposal_code, $17),
+		    sent_at = CASE WHEN $6 = 'sent' THEN COALESCE(sent_at, now()) ELSE sent_at END,
 		    updated_at = $18
 		WHERE id = $19 AND tenant_id = $20 AND status NOT IN ('approved', 'frozen')
 		RETURNING ${SELECT_COLS}`,
@@ -335,6 +353,49 @@ export class BudgetsRepository {
         ],
       );
       return rows[0] ? toBudget(rows[0]) : null;
+    });
+  }
+
+  /** Al compartir la propuesta: draft pasa a sent (con consecutivo) y queda la fecha de envío. */
+  /** Mismo consecutivo por empresa que el alta directa de obras. */
+  private async nextProjectCode(tx: DbTx, tenantId: string): Promise<string> {
+    const { rows } = await tx.query<{ project_number: number }>(
+      `INSERT INTO tenant_project_sequences (tenant_id, next_number) VALUES ($1, 2)
+       ON CONFLICT (tenant_id) DO UPDATE SET next_number = tenant_project_sequences.next_number + 1
+       RETURNING next_number - 1 AS project_number`,
+      [tenantId],
+    );
+    return `P${String(rows[0].project_number).padStart(7, '0')}`;
+  }
+
+  /** Un enlace nuevo tras pedir cambios es una versión nueva de la propuesta. */
+  async startNewVersionIfChangesRequested(tenantId: string, id: string): Promise<void> {
+    await this.db.query(
+      `UPDATE budgets SET version = version + 1, changes_requested_at = NULL, change_request_comment = NULL,
+         change_requested_by = NULL, updated_at = now()
+       WHERE id = $1 AND tenant_id = $2 AND changes_requested_at IS NOT NULL AND status NOT IN ('approved', 'frozen')`,
+      [id, tenantId],
+    );
+  }
+
+  async markSent(tenantId: string, id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const current = (
+        await tx.query<{ status: string; proposal_code: string | null }>(
+          'SELECT status, proposal_code FROM budgets WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+          [id, tenantId],
+        )
+      ).rows[0];
+      if (!current || (current.status !== 'draft' && current.status !== 'sent')) return;
+      const proposalCode = current.proposal_code
+        ? null
+        : await this.nextSequenceCode(tx, 'tenant_proposal_sequences', 'PRO', tenantId);
+      await tx.query(
+        `UPDATE budgets SET status = 'sent', sent_at = COALESCE(sent_at, now()),
+           proposal_code = COALESCE(proposal_code, $3), updated_at = now()
+         WHERE id = $1 AND tenant_id = $2`,
+        [id, tenantId, proposalCode],
+      );
     });
   }
 
@@ -370,20 +431,33 @@ export class BudgetsRepository {
         totalDirectCost += item.quantity * unitCostOf(item);
 
     await this.db.transaction(async (tx) => {
-      const code = `OBRA-${Date.now() % 1000000}`;
+      const client = budget.dealId
+        ? (
+            await tx.query<{ id: string; branch_id: string | null; address: string | null; city: string | null }>(
+              `SELECT c.id, d.branch_id, c.address, c.city FROM crm_deals d
+               JOIN crm_clients c ON c.id = d.client_id AND c.tenant_id = d.tenant_id
+               WHERE d.id = $1 AND d.tenant_id = $2`,
+              [budget.dealId, tenantId],
+            )
+          ).rows[0]
+        : undefined;
+      const address = [client?.address, client?.city].filter(Boolean).join(', ').trim();
+      const code = await this.nextProjectCode(tx, tenantId);
       const project = await tx.query<{ id: string }>(
         `
-		INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget)
-		VALUES ($1, $2, $3, $4, $5, $6, 'active', 'COP', $7)
+		INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget, client_id, branch_id)
+		VALUES ($1, $2, $3, $4, $5, $6, 'active', 'COP', $7, $8, $9)
 		RETURNING id`,
         [
           tenantId,
           budget.id,
           code,
           budget.title,
-          'Dirección por confirmar',
+          address || 'Dirección por confirmar',
           budget.clientName,
           Math.trunc(totalDirectCost),
+          client?.id ?? null,
+          client?.branch_id ?? null,
         ],
       );
       const projectId = project.rows[0].id;

@@ -36,6 +36,21 @@ describe('DocsController', () => {
     );
   });
 
+  it('documenta las rutas propias de portal, costos, notificaciones y cierre', async () => {
+    const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    for (const [path, method] of [
+      ['/public/portal/{token}', 'get'],
+      ['/public/portal/{token}/request-changes', 'post'],
+      ['/public/quote/{branchCode}', 'post'],
+      ['/budget-templates/{id}', 'put'],
+      ['/crm/projects/{id}/change-orders/{changeOrderId}/quote', 'put'],
+      ['/crm/projects/{id}/expenses/{expenseId}/approve', 'post'],
+      ['/notifications/read-all', 'post'],
+      ['/crm/projects/{id}/closeout', 'get'],
+    ])
+      expect(res.body.paths[path]).toHaveProperty(method);
+  });
+
   it('GET /docs devuelve el HTML de Swagger UI', async () => {
     const res = await request(app.getHttpServer()).get('/docs').expect(200);
 

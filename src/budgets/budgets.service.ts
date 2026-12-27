@@ -8,6 +8,18 @@ import {
   BudgetsRepository,
 } from './budgets.repository.js';
 
+/** RN-004: un presupuesto no pasa a approved/frozen sin la firma del cliente (nombre y trazo). */
+function assertSignedIfApproved(input: SaveBudgetInput): void {
+  if (input.status !== 'approved' && input.status !== 'frozen') return;
+  const filled = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
+  if (filled(input.signature?.signer_name) && filled(input.signature?.signature_png_base64)) return;
+  throw new ApiError(
+    400,
+    'SIGNATURE_REQUIRED',
+    'Para aprobar el presupuesto se requiere la firma del cliente (RN-004)',
+  );
+}
+
 @Injectable()
 export class BudgetsService {
   constructor(private readonly repo: BudgetsRepository) {}
@@ -27,6 +39,7 @@ export class BudgetsService {
     userId: string,
     input: SaveBudgetInput,
   ): Promise<Budget> {
+    assertSignedIfApproved(input);
     await this.assertDealExists(input.dealId, tenantId);
     let budget: Budget;
     try {
@@ -49,6 +62,7 @@ export class BudgetsService {
     id: string,
     input: SaveBudgetInput,
   ): Promise<Budget> {
+    assertSignedIfApproved(input);
     await this.assertDealExists(input.dealId, tenantId);
     const budget = await this.repo.update(id, tenantId, input);
     if (!budget) throw await this.notUpdatable(id, tenantId);

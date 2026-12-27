@@ -151,9 +151,29 @@ export class ProjectsService {
       }
     }
 
+    if (input.initialBudget !== undefined) {
+      await this.assertInitialBudgetChangeAllowed(tenantId, id, input.initialBudget);
+    }
     const updated = await this.repo.updateProject(tenantId, id, input);
     if (!updated) throw new ApiError(404, 'NOT_FOUND', 'El proyecto no existe');
     return updated;
+  }
+
+  /** RN-004: con presupuesto aprobado el valor base no se edita (reenviar el mismo valor sí se admite). */
+  private async assertInitialBudgetChangeAllowed(
+    tenantId: string,
+    id: string,
+    initialBudget: number,
+  ): Promise<void> {
+    const project = await this.getProject(tenantId, id);
+    if (Number(project.initialBudget) === Number(initialBudget)) return;
+    if (await this.repo.hasApprovedBudget(tenantId, id)) {
+      throw new ApiError(
+        409,
+        'BUDGET_LOCKED',
+        'El presupuesto de la obra está aprobado; su valor solo cambia con una orden de cambio',
+      );
+    }
   }
 
   async deleteProject(tenantId: string, id: string): Promise<void> {

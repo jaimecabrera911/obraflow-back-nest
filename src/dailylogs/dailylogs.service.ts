@@ -75,10 +75,6 @@ export class DailyLogsService {
     return this.repo.list(tenantId, projectId);
   }
 
-  listPublic(projectId: string): Promise<DailyLogResponse[]> {
-    return this.repo.listPublic(projectId);
-  }
-
   async create(
     tenantId: string,
     projectId: string,
@@ -145,16 +141,6 @@ export class DailyLogsService {
       logId,
       photoId,
     );
-    if (!file) throw NOT_FOUND_PHOTO();
-    return file;
-  }
-
-  async getPublicPhotoFile(
-    projectId: string,
-    logId: string,
-    photoId: string,
-  ): Promise<PhotoFile> {
-    const file = await this.repo.findPublicPhotoFile(projectId, logId, photoId);
     if (!file) throw NOT_FOUND_PHOTO();
     return file;
   }

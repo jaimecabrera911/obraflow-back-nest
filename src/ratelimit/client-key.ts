@@ -6,20 +6,25 @@ const header = (req: Request, name: string): string | undefined => {
   return Array.isArray(value) ? value[0] : value;
 };
 
+/** Proxies de confianza delante de la API (TRUSTED_PROXY_HOPS). 0 = no se cree ningún encabezado. */
+export function trustedProxyHops(value = process.env.TRUSTED_PROXY_HOPS): number {
+  const hops = Number(value ?? 0);
+  return Number.isInteger(hops) && hops > 0 ? hops : 0;
+}
+
 /**
- * IP del cliente (equivalente a ratelimit.ClientIP de Go + chi RealIP):
- * X-Forwarded-For (primer valor) -> True-Client-IP -> X-Real-IP -> IP del socket.
+ * IP del cliente. Cada proxy de confianza agrega una entrada al final de X-Forwarded-For, así que la IP real es
+ * la n-ésima desde la derecha; lo que esté a su izquierda lo escribió el cliente y se ignora.
  */
 export function clientIp(req: Request): string {
-  const xff = header(req, 'x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0].trim();
-    if (first) return first;
+  const hops = trustedProxyHops();
+  if (hops > 0) {
+    const chain = (header(req, 'x-forwarded-for') ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (chain.length >= hops) return chain[chain.length - hops];
   }
-  const trueClientIp = header(req, 'true-client-ip');
-  if (trueClientIp) return trueClientIp;
-  const realIp = header(req, 'x-real-ip');
-  if (realIp) return realIp;
   return req.socket.remoteAddress ?? 'unknown';
 }
 

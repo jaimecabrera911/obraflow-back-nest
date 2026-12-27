@@ -356,7 +356,7 @@ export class SuppliersRepository {
     }>(
       `SELECT e.id, e.project_id, p.name AS project_name, e.concept, e.category, e.amount, e.expense_date, e.receipt_url
        FROM project_expenses e JOIN projects p ON p.id = e.project_id
-       WHERE e.tenant_id = $1 AND e.supplier_id = $2${projectFilter}
+       WHERE e.tenant_id = $1 AND e.supplier_id = $2 AND e.approval_status = 'approved'${projectFilter}
        ORDER BY e.expense_date DESC, e.created_at DESC`,
       args,
     );

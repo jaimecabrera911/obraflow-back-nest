@@ -12,6 +12,7 @@ import type { Task } from './schedule.types.js';
 import {
   VALID_STATUSES,
   hasAnyPatchField,
+  statusForProgress,
   normalizeAssignee,
   normalizeDescription,
   validateCommentBody,
@@ -60,6 +61,7 @@ export class ScheduleService {
       description: normalizeDescription(input.description),
     };
     validateFullInput(normalized);
+    normalized.status = statusForProgress(normalized.progressPct, normalized.status);
     return this.repo.create(tenantId, projectId, normalized);
   }
 

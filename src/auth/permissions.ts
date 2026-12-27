@@ -197,6 +197,11 @@ export const PERMISSIONS_CATALOG = [
     description: 'Crear, editar, mover y eliminar tareas del cronograma',
   },
   {
+    key: 'schedule.progress',
+    group: 'schedule',
+    description: 'Reportar el avance de las tareas del cronograma',
+  },
+  {
     key: 'timeclock.clock',
     group: 'timeclock',
     description: 'Marcar entrada y salida en las obras asignadas',
@@ -264,6 +269,7 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
       'projects.view',
       'costing.view',
       'schedule.view',
+      'schedule.progress',
       'dailylogs.view',
       'timeclock.clock',
     ],

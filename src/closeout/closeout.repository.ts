@@ -1,0 +1,108 @@
+import { Injectable } from '@nestjs/common';
+import { ApiError } from '../common/http/api-error.js';
+import { isoUtc } from '../common/http/helpers.js';
+import { DatabaseService } from '../database/database.service.js';
+
+export interface CloseoutInput {
+  deliveryNotes: string;
+  warrantyMonths: number;
+  signerName: string;
+  signerIdNumber: string;
+  clientSignature: string;
+  ip: string;
+  userAgent: string;
+}
+
+export interface CloseoutRecord {
+  deliveredAt: string;
+  deliveryNotes: string;
+  warrantyMonths: number;
+  warrantyUntil: string;
+  signerName: string;
+}
+
+interface CloseoutRow {
+  delivered_at: string;
+  delivery_notes: string;
+  warranty_months: number;
+  warranty_until: string;
+  signer_name: string;
+}
+
+const COLUMNS = 'delivered_at, delivery_notes, warranty_months, warranty_until, signer_name';
+
+const toRecord = (row: CloseoutRow): CloseoutRecord => ({
+  deliveredAt: isoUtc(row.delivered_at),
+  deliveryNotes: row.delivery_notes,
+  warrantyMonths: row.warranty_months,
+  warrantyUntil: isoUtc(row.warranty_until),
+  signerName: row.signer_name,
+});
+
+@Injectable()
+export class CloseoutRepository {
+  constructor(private readonly db: DatabaseService) {}
+
+  /** undefined si la obra no es del tenant. */
+  async findProjectBudgetId(tenantId: string, projectId: string): Promise<string | null | undefined> {
+    const { rows } = await this.db.query<{ budget_id: string | null }>(
+      'SELECT budget_id FROM projects WHERE id = $1 AND tenant_id = $2',
+      [projectId, tenantId],
+    );
+    return rows[0] ? rows[0].budget_id : undefined;
+  }
+
+  async find(tenantId: string, projectId: string): Promise<CloseoutRecord | null> {
+    const { rows } = await this.db.query<CloseoutRow>(
+      `SELECT ${COLUMNS} FROM project_closeouts WHERE tenant_id = $1 AND project_id = $2`,
+      [tenantId, projectId],
+    );
+    return rows[0] ? toRecord(rows[0]) : null;
+  }
+
+  /** Bloquea la obra: no se cierra dos veces ni con órdenes o gastos sin resolver. */
+  async close(tenantId: string, projectId: string, userId: string, input: CloseoutInput): Promise<CloseoutRecord> {
+    return this.db.transaction(async (tx) => {
+      const project = await tx.query('SELECT id FROM projects WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [
+        projectId,
+        tenantId,
+      ]);
+      if (project.rows.length === 0) throw new ApiError(404, 'NOT_FOUND', 'Proyecto no encontrado');
+      const existing = await tx.query('SELECT 1 FROM project_closeouts WHERE project_id = $1 AND tenant_id = $2', [
+        projectId,
+        tenantId,
+      ]);
+      if (existing.rows.length > 0) throw new ApiError(409, 'ALREADY_CLOSED', 'La obra ya fue entregada y cerrada');
+      const pending = await tx.query<{ pending: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM project_change_orders
+                        WHERE project_id = $1 AND tenant_id = $2 AND status IN ('draft', 'pending_signature'))
+             OR EXISTS (SELECT 1 FROM project_expenses
+                        WHERE project_id = $1 AND tenant_id = $2 AND approval_status = 'pending') AS pending`,
+        [projectId, tenantId],
+      );
+      if (pending.rows[0]?.pending) {
+        throw new ApiError(409, 'CLOSEOUT_PENDING', 'Hay órdenes de cambio o gastos pendientes por resolver');
+      }
+      const { rows } = await tx.query<CloseoutRow>(
+        `INSERT INTO project_closeouts (tenant_id, project_id, delivery_notes, warranty_months, signer_name,
+           signer_id_number, client_signature, signer_ip, signer_user_agent, warranty_until, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(months => $4), $10)
+         RETURNING ${COLUMNS}`,
+        [
+          tenantId,
+          projectId,
+          input.deliveryNotes,
+          input.warrantyMonths,
+          input.signerName,
+          input.signerIdNumber,
+          input.clientSignature,
+          input.ip,
+          input.userAgent,
+          userId,
+        ],
+      );
+      await tx.query("UPDATE projects SET status = 'completed' WHERE id = $1 AND tenant_id = $2", [projectId, tenantId]);
+      return toRecord(rows[0]);
+    });
+  }
+}

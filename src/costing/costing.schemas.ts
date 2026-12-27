@@ -48,6 +48,8 @@ export const ExpenseBody = z.object({
   vendor: text,
   date: text,
   notes: optionalText,
+  /** Clave de idempotencia del POST (cola sin conexión). */
+  clientRequestId: z.uuid().nullish(),
 });
 
 export const ChangeOrderBody = z.object({
@@ -58,9 +60,6 @@ export const ChangeOrderBody = z.object({
   saleAmount: amount,
   requestedBy: text,
 });
-
-/** Body opcional de approve: Go ignora cualquier error de decode y deja la firma en nil. */
-export const ApproveBody = z.object({ clientSignature: optionalText });
 
 /**
  * Decodifica el body como lo hace DecodeJSON de Go. Un body vacío o un tipo incorrecto

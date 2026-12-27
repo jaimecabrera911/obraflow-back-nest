@@ -70,6 +70,17 @@ $ mau deploy
 
 With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
 
+## Client IP and trusted proxies
+
+`TRUSTED_PROXY_HOPS` (default `0`) is the number of reverse proxies you control in front of the API. It drives rate limiting and the evidence stored with client signatures.
+
+- `0`: `X-Forwarded-For` is ignored and the socket address is used. Behind a proxy this means every visitor shares the proxy's IP, so set it in production.
+- `n`: the client IP is the n-th entry of `X-Forwarded-For` counted from the right.
+
+## Portal tokens
+
+Client portal tokens travel in the URL path (`/public/portal/:token`). The API does not trace those routes and masks them in telemetry and exception logs; configure your proxy or CDN access logs to do the same.
+
 ## Observability
 
 In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.

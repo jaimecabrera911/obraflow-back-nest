@@ -13,6 +13,8 @@ import type {
   PaymentForCalc,
 } from './payments.types.js';
 
+export const CHANGE_ORDERS_MILESTONE_ID = 'change_orders';
+
 type Raw = Record<string, unknown>;
 type DueMode = 'none' | 'signing' | 'date' | 'calendar_days';
 
@@ -63,12 +65,16 @@ interface ResolvedAgreement {
   dueDate: string | null;
 }
 
-/** Total de venta (con AIU/IVA) de la propuesta aprobada por el cliente; sin propuesta aprobada es 0. */
+/**
+ * Valor contratado: venta (con AIU/IVA) de la propuesta aprobada más el valor de venta de las órdenes de
+ * cambio aprobadas. Sin propuesta aprobada solo cuentan las órdenes de cambio.
+ */
 export function contractTotalFromBudget(
   budget: PaymentsBudgetRow | null,
+  changeOrdersTotal = 0,
 ): { total: number; hasBudget: boolean } {
   if (!budget || (budget.status !== 'approved' && budget.status !== 'frozen')) {
-    return { total: 0, hasBudget: false };
+    return { total: round2(changeOrdersTotal), hasBudget: false };
   }
 
   let directCost = 0;
@@ -101,7 +107,7 @@ export function contractTotalFromBudget(
     utilityPercentage: num(budget.utility_percentage),
     vatPercentage: num(budget.vat_percentage),
   });
-  return { total: round2(totals.grandTotal), hasBudget: true };
+  return { total: round2(round2(totals.grandTotal) + changeOrdersTotal), hasBudget: true };
 }
 
 function normalizeDueMode(raw: string): DueMode {
@@ -185,11 +191,26 @@ export function computeProjectPayments(
   budget: PaymentsBudgetRow | null,
   payments: PaymentForCalc[],
   now: Date = new Date(),
+  changeOrdersTotal = 0,
 ): PaymentsCalcResult {
   const todayIso = getBogotaBaseDate(null, now);
-  const { total: contractTotal, hasBudget } = contractTotalFromBudget(budget);
+  const { total: baseTotal, hasBudget } = contractTotalFromBudget(budget);
+  const additions = round2(changeOrdersTotal);
+  const contractTotal = round2(baseTotal + additions);
   const { agreements, usedDefaults } = resolveAgreements(budget, now);
-  const bases = buildMilestoneBases(agreements, contractTotal);
+  // Los acuerdos firmados se calculan sobre la propuesta; las órdenes de cambio son un hito aparte.
+  const bases = buildMilestoneBases(agreements, baseTotal);
+  if (additions > 0) {
+    bases.push({
+      id: CHANGE_ORDERS_MILESTONE_ID,
+      description: 'Órdenes de cambio aprobadas',
+      percentage: baseTotal > 0 ? round2((additions / baseTotal) * 100) : 100,
+      expectedAmount: additions,
+      dueDate: null,
+      dueMode: 'none',
+      order: bases.length,
+    });
+  }
 
   const active = payments
     .filter((p) => !p.voidedAt && Number.isFinite(p.amount) && p.amount > 0)
@@ -249,6 +270,7 @@ export function computeProjectPayments(
 
   return {
     contractTotal,
+    changeOrdersTotal: additions,
     totalPaid,
     pendingBalance,
     overdueAmount,

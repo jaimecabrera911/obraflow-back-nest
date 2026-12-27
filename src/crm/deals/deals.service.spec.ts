@@ -30,6 +30,7 @@ function deal(overrides: Partial<DealResponse> = {}): DealResponse {
     visitDate: null,
     visitPhotosCount: 0,
     coverSurveyPhotoId: null,
+    proposalStatus: null,
     createdAt: '2026-12-10T09:22:31.123456Z',
     updatedAt: '2026-12-10T09:22:31.123456Z',
     ...overrides,

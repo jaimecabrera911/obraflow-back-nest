@@ -11,18 +11,17 @@ const budget = (taxScheme: string): Budget => ({
 });
 
 describe('redactBudget', () => {
-  it('IVA: costo pasa a precio de venta, margen 0 y sin comisión; el total de venta no cambia', () => {
-    const out = redactBudget(budget('iva'));
+  it.each(['iva', 'aiu', 'exempt'])('%s: sin costos, márgenes, precios, A.I.U. ni comisión', (scheme) => {
+    const out = redactBudget(budget(scheme));
     const it = (out.chapters[0] as { items: Record<string, number>[] }).items[0];
-    expect(it.unitCostInternal).toBe(1500);
-    expect(it.marginPercentage).toBe(0);
-    expect(out.sellerCommissionPercentage).toBe(0);
-  });
-
-  it('AIU conserva el costo directo (base contractual) pero oculta la comisión', () => {
-    const out = redactBudget(budget('aiu'));
-    expect((out.chapters[0] as { items: Record<string, number>[] }).items[0].unitCostInternal).toBe(1000);
-    expect(out.sellerCommissionPercentage).toBe(0);
+    expect(it).toMatchObject({ id: 'i1', quantity: 2, unitCostInternal: 0, marginPercentage: 0 });
+    expect(out).toMatchObject({
+      adminPercentage: 0,
+      contingencyPercentage: 0,
+      utilityPercentage: 0,
+      sellerCommissionPercentage: 0,
+      vatPercentage: 19,
+    });
   });
 });
 
@@ -35,5 +34,6 @@ describe('restoreHiddenFields', () => {
     expect(it.unitCostInternal).toBe(1000);
     expect(it.marginPercentage).toBe(50);
     expect(saved.sellerCommissionPercentage).toBe(3);
+    expect(saved).toMatchObject({ adminPercentage: 10, contingencyPercentage: 5, utilityPercentage: 5 });
   });
 });

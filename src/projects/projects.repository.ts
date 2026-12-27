@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { isoUtc, isUniqueViolation } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
+import { contractTotalFromBudget } from '../payments/payments.business.js';
+import type { PaymentsBudgetRow } from '../payments/payments.types.js';
 import type {
   ApprovedQuote,
   ApprovedQuoteItem,
@@ -117,6 +119,8 @@ function toProjectResponse(
     status: row.status,
     currency: row.currency,
     initialBudget: row.initial_budget,
+    contractValue: 0,
+    hasContract: false,
     budgetItemsCount,
     startDate: isoUtc(row.start_date),
     estimatedEndDate: isoUtc(row.estimated_end_date),
@@ -157,6 +161,24 @@ export interface CreateProjectFromDealValues {
 @Injectable()
 export class ProjectsRepository {
   constructor(private readonly db: DatabaseService) {}
+
+  /** Completa contractValue con el valor de venta del presupuesto aprobado de cada obra. */
+  async withContractValues(tenantId: string, projects: ProjectResponse[]): Promise<ProjectResponse[]> {
+    const ids = [...new Set(projects.flatMap((p) => (p.budgetId ? [p.budgetId] : [])))];
+    if (ids.length === 0) return projects;
+    const { rows } = await this.db.query<PaymentsBudgetRow & { id: string }>(
+      `SELECT id, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage,
+              chapters, payment_agreements, signature
+       FROM budgets WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND status IN ('approved', 'frozen')`,
+      [tenantId, ids],
+    );
+    const totals = new Map(rows.map((row) => [row.id, contractTotalFromBudget(row).total]));
+    return projects.map((p) => ({
+      ...p,
+      contractValue: (p.budgetId && totals.get(p.budgetId)) || 0,
+      hasContract: Boolean(p.budgetId && totals.has(p.budgetId)),
+    }));
+  }
 
   async findDealForTenant(
     dealId: string,
@@ -244,19 +266,28 @@ export class ProjectsRepository {
       [tenantId, onlyUserId ?? null],
     );
     // Igual que el Go: el SELECT no trae budget_id; budgetItemsCount queda en 0.
-    return rows.map((row) => toProjectResponse(row, 0));
+    return this.withContractValues(tenantId, rows.map((row) => toProjectResponse(row, 0)));
+  }
+
+  async hasApprovedBudget(tenantId: string, projectId: string): Promise<boolean> {
+    const { rows } = await this.db.query(
+      `SELECT 1 FROM projects p
+       JOIN budgets b ON b.id = p.budget_id AND b.tenant_id = p.tenant_id
+       WHERE p.id = $1 AND p.tenant_id = $2 AND b.status IN ('approved', 'frozen')`,
+      [projectId, tenantId],
+    );
+    return rows.length > 0;
   }
 
   /**
-   * Alta directa de obra en una transacción. Si llega `budgetId` y existe el presupuesto del tenant,
-   * hereda cliente y capítulos. Un presupuesto inexistente no falla aquí: la FK de projects.budget_id
-   * da 23503, que no se mapea (500), como en Go.
+   * Alta directa de obra en una transacción. Con `budgetId`, el presupuesto debe ser del tenant y estar
+   * aprobado; la obra hereda cliente, capítulos y costo directo (se ignora el initialBudget recibido).
    */
   async createDirectProject(
     tenantId: string,
     input: CreateDirectProjectInput,
   ): Promise<ProjectResponse> {
-    return this.db.transaction(async (tx) => {
+    const created = await this.db.transaction(async (tx) => {
       let code = input.code?.trim().toUpperCase() ?? '';
       if (code === '') {
         const sequence = (
@@ -287,22 +318,28 @@ export class ProjectsRepository {
 
       if (input.budgetId) {
         const budget = (
-          await tx.query<{ chapters: unknown; client_name: string }>(
+          await tx.query<{ chapters: unknown; client_name: string; status: string }>(
             `
-				SELECT chapters, client_name FROM budgets WHERE id = $1 AND tenant_id = $2
+				SELECT chapters, client_name, status FROM budgets WHERE id = $1 AND tenant_id = $2
 			`,
             [input.budgetId, tenantId],
           )
         ).rows[0];
-        if (budget) {
-          seeded = parseChapters(budget.chapters);
-          if (clientName.trim() === '') clientName = budget.client_name;
-          if (initialBudget === 0) {
-            let total = 0;
-            for (const chapter of seeded) total += chapterBaseCost(chapter);
-            initialBudget = Math.trunc(total);
-          }
+        if (!budget) {
+          throw new ApiError(404, 'NOT_FOUND', 'El presupuesto no existe');
         }
+        if (budget.status !== 'approved' && budget.status !== 'frozen') {
+          throw new ApiError(
+            409,
+            'BUDGET_NOT_APPROVED',
+            'Solo se puede crear la obra a partir de un presupuesto aprobado y firmado',
+          );
+        }
+        seeded = parseChapters(budget.chapters);
+        if (clientName.trim() === '') clientName = budget.client_name;
+        let total = 0;
+        for (const chapter of seeded) total += chapterBaseCost(chapter);
+        initialBudget = Math.trunc(total);
       }
 
       let branchId: string | null = null;
@@ -420,6 +457,11 @@ export class ProjectsRepository {
 
       return toProjectResponse(row, 0);
     });
+    return this.withContractValue(tenantId, created);
+  }
+
+  private async withContractValue(tenantId: string, project: ProjectResponse): Promise<ProjectResponse> {
+    return (await this.withContractValues(tenantId, [project]))[0];
   }
 
   async updateProject(
@@ -464,7 +506,7 @@ export class ProjectsRepository {
       `,
       args,
     );
-    return rows[0] ? toProjectResponse(rows[0], 0) : null;
+    return rows[0] ? this.withContractValue(tenantId, toProjectResponse(rows[0], 0)) : null;
   }
 
   async deleteProject(tenantId: string, id: string): Promise<void> {
@@ -551,7 +593,7 @@ export class ProjectsRepository {
     );
     const budgetItems = rows.map(toBudgetItem);
     return {
-      project: toProjectResponse(row, budgetItems.length),
+      project: await this.withContractValue(tenantId, toProjectResponse(row, budgetItems.length)),
       budgetItems,
     };
   }

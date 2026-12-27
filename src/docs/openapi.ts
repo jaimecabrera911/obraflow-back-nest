@@ -1,4 +1,5 @@
 // Especificación OpenAPI y Swagger UI (port de internal/docs/openapi.go).
+import { extensionPaths } from './extension-paths.js';
 import { type M, mergePaths } from './openapi-helpers.js';
 import {
   authPaths,
@@ -54,6 +55,7 @@ export function buildOpenAPISpec(): M {
       platformBranchPaths(),
       crmProjectPaths(),
       schedulePaths(),
+      extensionPaths(),
     ),
   };
 }

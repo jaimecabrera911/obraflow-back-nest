@@ -12,7 +12,7 @@ import { AuthContext } from '../security/auth-context.js';
 
 const ITEM_ID = '44444444-4444-4444-8444-444444444444';
 const MISSING_ID = '55555555-5555-4555-8555-555555555555';
-const AUTH = new AuthContext('u1', 't1', 's1', 'r1', new Set());
+const AUTH = new AuthContext('u1', 't1', 's1', 'r1', new Set(['budgets.margins.view']));
 
 function fakeRepo(initial: CatalogItem[] = []) {
   const items: CatalogItem[] = [...initial];

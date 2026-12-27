@@ -71,10 +71,10 @@ export function buildProposalView(budget: BudgetRow, company: CompanyIdentity) {
   let direct = 0;
   let sale = 0;
 
-  const chapters = (budget.chapters ?? []).map((rawChapter) => {
+  const chapters = (budget.chapters ?? []).map((rawChapter, chapterIndex) => {
     const ch = asRaw(rawChapter);
     let chapterTotal = 0;
-    const items = (Array.isArray(ch.items) ? ch.items : []).map((rawItem) => {
+    const items = (Array.isArray(ch.items) ? ch.items : []).map((rawItem, itemIndex) => {
       const it = asRaw(rawItem);
       const line = calcLine({
         quantity: numOf(it.quantity),
@@ -85,6 +85,7 @@ export function buildProposalView(budget: BudgetRow, company: CompanyIdentity) {
       sale += line.saleSubtotal;
       chapterTotal += line.saleSubtotal;
       return {
+        code: `${chapterIndex + 1}.${itemIndex + 1}`,
         description: str(it.description),
         quantity: num(numOf(it.quantity)),
         unit: str(it.unit),

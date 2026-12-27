@@ -4,12 +4,15 @@ import type { StoredFileRow } from '../storage/file-store.service.js';
 import { FileStore } from '../storage/file-store.service.js';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import type { DbTx } from '../database/transaction.js';
+import { expenseApproval, type ExpensePosition } from './expense-budget.js';
 import { isoUtc } from '../common/http/helpers.js';
 import type {
   ChangeOrder,
   CostingChapter,
   CreateChangeOrderInput,
   CreateChapterInput,
+  ChangeOrderSignature,
   CreateExpenseInput,
   Expense,
   ExpenseReceipt,
@@ -24,6 +27,7 @@ interface ChapterRow {
 }
 
 interface ExpenseRow {
+  approval_status: Expense['approvalStatus'];
   id: string;
   project_id: string;
   chapter_id: string | null;
@@ -45,6 +49,7 @@ interface ExpenseRow {
 }
 
 interface ChangeOrderRow {
+  rejection_comment: string | null;
   id: string;
   project_id: string;
   chapter_id: string | null;
@@ -59,8 +64,8 @@ interface ChangeOrderRow {
   created_at: string;
 }
 
-const EXPENSE_COLUMNS = `id, project_id, chapter_id, budget_item_id, concept, category, registered_by, amount, quantity, unit, unit_price, tax_percentage, receipt_url, supplier_id, vendor, expense_date, notes, created_at`;
-const CHANGE_ORDER_COLUMNS = `id, project_id, chapter_id, title, description, cost_amount, sale_amount, status, requested_by, approved_at, client_signature, created_at`;
+const EXPENSE_COLUMNS = `id, project_id, chapter_id, budget_item_id, concept, category, registered_by, amount, quantity, unit, unit_price, tax_percentage, receipt_url, supplier_id, vendor, expense_date, notes, created_at, approval_status`;
+const CHANGE_ORDER_COLUMNS = `id, project_id, chapter_id, title, description, cost_amount, sale_amount, status, requested_by, approved_at, client_signature, created_at, rejection_comment`;
 
 function toChapter(row: ChapterRow): CostingChapter {
   return {
@@ -79,6 +84,7 @@ function toChapter(row: ChapterRow): CostingChapter {
 
 function toExpense(row: ExpenseRow): Expense {
   return {
+    approvalStatus: row.approval_status,
     id: row.id,
     projectId: row.project_id,
     chapterId: row.chapter_id,
@@ -102,6 +108,7 @@ function toExpense(row: ExpenseRow): Expense {
 
 function toChangeOrder(row: ChangeOrderRow): ChangeOrder {
   return {
+    ...(row.rejection_comment ? { rejectionComment: row.rejection_comment } : {}),
     id: row.id,
     projectId: row.project_id,
     chapterId: row.chapter_id,
@@ -273,17 +280,74 @@ export class CostingRepository {
     return chapter;
   }
 
+  async expenseReceiptExists(tenantId: string, projectId: string, receiptId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ found: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM project_expense_receipts WHERE id = $1 AND project_id = $2 AND tenant_id = $3) AS found`,
+      [receiptId, projectId, tenantId],
+    );
+    return rows[0].found;
+  }
+
+  /** `receipt_url` guardado de un gasto; null si el gasto no existe. */
+  async findExpenseReceiptUrl(tenantId: string, projectId: string, expenseId: string): Promise<string | null> {
+    const { rows } = await this.db.query<{ receipt_url: string }>(
+      `SELECT receipt_url FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3`,
+      [expenseId, projectId, tenantId],
+    );
+    return rows[0]?.receipt_url ?? null;
+  }
+
+  /** Capítulos del presupuesto aprobado de la obra; null si la obra no tiene presupuesto aprobado. */
+  async findApprovedBudgetChapters(tenantId: string, projectId: string): Promise<unknown[] | null> {
+    const { rows } = await this.db.query<{ chapters: unknown }>(
+      `SELECT b.chapters AS chapters
+       FROM projects p
+       JOIN budgets b ON b.id = p.budget_id AND b.tenant_id = p.tenant_id
+       WHERE p.id = $1 AND p.tenant_id = $2 AND b.status IN ('approved', 'frozen')`,
+      [projectId, tenantId],
+    );
+    if (!rows[0]) return null;
+    return Array.isArray(rows[0].chapters) ? rows[0].chapters : [];
+  }
+
+  async changeOrderExists(tenantId: string, projectId: string, changeOrderId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ found: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM project_change_orders WHERE id = $1 AND project_id = $2 AND tenant_id = $3) AS found`,
+      [changeOrderId, projectId, tenantId],
+    );
+    return rows[0].found;
+  }
+
+  async findExpenseByClientRequest(tenantId: string, clientRequestId: string): Promise<Expense | null> {
+    const { rows } = await this.db.query<ExpenseRow>(
+      `SELECT ${EXPENSE_COLUMNS} FROM project_expenses WHERE tenant_id = $1 AND client_request_id = $2`,
+      [tenantId, clientRequestId],
+    );
+    return rows[0] ? toExpense(rows[0]) : null;
+  }
+
   async createExpense(
     tenantId: string,
     projectId: string,
     userId: string,
     input: CreateExpenseInput,
   ): Promise<Expense> {
-    const { rows } = await this.db.query<ExpenseRow>(
+    return this.db.transaction((tx) => this.insertExpense(tx, tenantId, projectId, userId, input));
+  }
+
+  private async insertExpense(
+    tx: DbTx,
+    tenantId: string,
+    projectId: string,
+    userId: string,
+    input: CreateExpenseInput,
+  ): Promise<Expense> {
+    const approval = await this.guardBudget(tx, tenantId, projectId, input, null);
+    const { rows } = await tx.query<ExpenseRow>(
       `
-			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id, budget_item_id, quantity, unit, unit_price, tax_percentage)
+			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id, budget_item_id, quantity, unit, unit_price, tax_percentage, client_request_id, approval_status)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1), $14, $15, $16, $17, $18)
+				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1), $14, $15, $16, $17, $18, $19, $20)
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
       [
@@ -305,9 +369,64 @@ export class CostingRepository {
         input.unit ?? 'un',
         input.unitPrice ?? 0,
         input.taxPercentage ?? 0,
+        input.clientRequestId ?? null,
+        approval,
       ],
     );
     return toExpense(rows[0]);
+  }
+
+  /**
+   * RN-002: con presupuesto aprobado, lo que excede lo presupuestado queda 'pending'. Bloquea la obra para que
+   * dos gastos simultáneos no pasen ambos la comprobación.
+   */
+  private async guardBudget(
+    tx: DbTx,
+    tenantId: string,
+    projectId: string,
+    input: CreateExpenseInput,
+    expenseId: string | null,
+  ): Promise<Expense['approvalStatus']> {
+    const project = await tx.query<{ approved: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM budgets b WHERE b.id = p.budget_id AND b.tenant_id = p.tenant_id
+                      AND b.status IN ('approved', 'frozen')) AS approved
+       FROM projects p WHERE p.id = $1 AND p.tenant_id = $2 FOR UPDATE OF p`,
+      [projectId, tenantId],
+    );
+    if (!project.rows[0]?.approved) return 'approved';
+
+    let previous: ExpensePosition | null = null;
+    if (expenseId) {
+      const current = await tx.query<{ chapter_id: string | null; amount: number; approval_status: string }>(
+        'SELECT chapter_id, amount, approval_status FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3',
+        [expenseId, projectId, tenantId],
+      );
+      const row = current.rows[0];
+      if (!row) return 'approved'; // el UPDATE responderá 404
+      // Uno pendiente o rechazado no contaba: se vuelve a evaluar completo.
+      if (row.approval_status !== 'pending' && row.approval_status !== 'rejected')
+        previous = { chapterId: row.chapter_id, amount: Number(row.amount) };
+    }
+
+    const chapterId = input.chapterId || null;
+    const totals = await tx.query<{ budget: number; spent: number }>(
+      `SELECT
+         COALESCE((SELECT SUM(base_cost) FROM project_costing_chapters
+                   WHERE project_id = $1 AND tenant_id = $2 AND ($3::uuid IS NULL OR id = $3)),
+                  -- Obra sin capítulos (creada a mano): su valor base es el tope.
+                  (SELECT initial_budget FROM projects WHERE id = $1 AND tenant_id = $2 AND $3::uuid IS NULL), 0)
+         + COALESCE((SELECT SUM(cost_amount) FROM project_change_orders
+                     WHERE project_id = $1 AND tenant_id = $2 AND status = 'approved'
+                       AND ($3::uuid IS NULL OR chapter_id = $3)), 0) AS budget,
+         COALESCE((SELECT SUM(amount) FROM project_expenses
+                   WHERE project_id = $1 AND tenant_id = $2 AND ($3::uuid IS NULL OR chapter_id = $3)
+                     AND approval_status = 'approved' AND id IS DISTINCT FROM $4::uuid), 0) AS spent`,
+      [projectId, tenantId, chapterId, expenseId],
+    );
+    return expenseApproval({ chapterId, amount: input.amount }, previous, {
+      budget: Number(totals.rows[0].budget),
+      spent: Number(totals.rows[0].spent),
+    });
   }
 
   async updateExpense(
@@ -316,13 +435,25 @@ export class CostingRepository {
     expenseId: string,
     input: CreateExpenseInput,
   ): Promise<Expense | null> {
-    const { rows } = await this.db.query<ExpenseRow>(
+    return this.db.transaction((tx) => this.applyExpenseUpdate(tx, tenantId, projectId, expenseId, input));
+  }
+
+  private async applyExpenseUpdate(
+    tx: DbTx,
+    tenantId: string,
+    projectId: string,
+    expenseId: string,
+    input: CreateExpenseInput,
+  ): Promise<Expense | null> {
+    const approval = await this.guardBudget(tx, tenantId, projectId, input, expenseId);
+    const { rows } = await tx.query<ExpenseRow>(
       `
 			UPDATE project_expenses
 			SET chapter_id = $4, concept = $5, category = $6, amount = $7,
 			    receipt_url = $8, vendor = $9, expense_date = $10, notes = $11,
 			    supplier_id = (SELECT id FROM suppliers WHERE id = $12::uuid AND tenant_id = $3),
-			    budget_item_id = $13, quantity = $14, unit = $15, unit_price = $16, tax_percentage = $17
+			    budget_item_id = $13, quantity = $14, unit = $15, unit_price = $16, tax_percentage = $17,
+			    approval_status = $18
 			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
@@ -344,6 +475,7 @@ export class CostingRepository {
         input.unit ?? 'un',
         input.unitPrice ?? 0,
         input.taxPercentage ?? 0,
+        approval,
       ],
     );
     return rows[0] ? toExpense(rows[0]) : null;
@@ -454,28 +586,118 @@ export class CostingRepository {
     projectId: string,
     changeOrderId: string,
     status: string,
-    signature: string | null,
+    signature: ChangeOrderSignature | null,
   ): Promise<ChangeOrder | null> {
     const { rows } =
       status === 'approved'
         ? await this.db.query<ChangeOrderRow>(
             `
 			UPDATE project_change_orders
-			SET status = 'approved', approved_at = now(), client_signature = COALESCE($4, client_signature), updated_at = now()
-			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
+			SET status = 'approved', approved_at = now(), client_signature = $4, signer_name = $5, signer_id_number = $6,
+			    signer_ip = $7, signer_user_agent = $8, updated_at = now()
+			WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND status = 'pending_signature'
 			RETURNING ${CHANGE_ORDER_COLUMNS}
 		`,
-            [changeOrderId, projectId, tenantId, signature],
+            [
+              changeOrderId,
+              projectId,
+              tenantId,
+              signature?.signaturePng,
+              signature?.signerName,
+              signature?.signerIdNumber,
+              signature?.ip,
+              signature?.userAgent,
+            ],
           )
         : await this.db.query<ChangeOrderRow>(
             `
 			UPDATE project_change_orders
 			SET status = $4, updated_at = now()
-			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
+			WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND status IN ('draft', 'pending_signature')
 			RETURNING ${CHANGE_ORDER_COLUMNS}
 		`,
             [changeOrderId, projectId, tenantId, status],
           );
     return rows[0] ? toChangeOrder(rows[0]) : null;
+  }
+
+  async findUserName(userId: string): Promise<string> {
+    const { rows } = await this.db.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [userId]);
+    return rows[0]?.name ?? '';
+  }
+
+  async findProjectName(tenantId: string, projectId: string): Promise<string> {
+    const { rows } = await this.db.query<{ name: string }>('SELECT name FROM projects WHERE id = $1 AND tenant_id = $2', [
+      projectId,
+      tenantId,
+    ]);
+    return rows[0]?.name ?? '';
+  }
+
+  /** Solicitud del residente: queda en borrador y sin importes hasta que se cotice. */
+  async createChangeOrderRequest(
+    tenantId: string,
+    projectId: string,
+    userId: string,
+    input: { title: string; description: string; requestedBy: string },
+  ): Promise<ChangeOrder> {
+    const { rows } = await this.db.query<ChangeOrderRow>(
+      `INSERT INTO project_change_orders (tenant_id, project_id, title, description, cost_amount, sale_amount, status, requested_by, created_by)
+       VALUES ($1, $2, $3, $4, 0, 0, 'draft', $5, $6)
+       RETURNING ${CHANGE_ORDER_COLUMNS}`,
+      [tenantId, projectId, input.title, input.description, input.requestedBy, userId],
+    );
+    return toChangeOrder(rows[0]);
+  }
+
+  /** Cotiza un borrador (o recotiza uno sin firmar). chapterId undefined conserva el actual. */
+  async quoteChangeOrder(
+    tenantId: string,
+    projectId: string,
+    changeOrderId: string,
+    input: { costAmount: number; saleAmount: number; chapterId: string | null | undefined },
+  ): Promise<ChangeOrder | null> {
+    const { rows } = await this.db.query<ChangeOrderRow>(
+      `UPDATE project_change_orders
+       SET cost_amount = $4, sale_amount = $5, chapter_id = CASE WHEN $6 THEN $7::uuid ELSE chapter_id END,
+           status = 'pending_signature', updated_at = now()
+       WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND status IN ('draft', 'pending_signature')
+       RETURNING ${CHANGE_ORDER_COLUMNS}`,
+      [
+        changeOrderId,
+        projectId,
+        tenantId,
+        input.costAmount,
+        input.saleAmount,
+        input.chapterId !== undefined,
+        input.chapterId ?? null,
+      ],
+    );
+    return rows[0] ? toChangeOrder(rows[0]) : null;
+  }
+
+  async findExpenseStatus(tenantId: string, projectId: string, expenseId: string): Promise<Expense['approvalStatus'] | null> {
+    const { rows } = await this.db.query<{ approval_status: Expense['approvalStatus'] }>(
+      'SELECT approval_status FROM project_expenses WHERE id = $1 AND project_id = $2 AND tenant_id = $3',
+      [expenseId, projectId, tenantId],
+    );
+    return rows[0]?.approval_status ?? null;
+  }
+
+  /** Solo un gasto pendiente se aprueba o se rechaza. */
+  async reviewExpense(
+    tenantId: string,
+    projectId: string,
+    expenseId: string,
+    status: 'approved' | 'rejected',
+    userId: string,
+  ): Promise<Expense | null> {
+    const { rows } = await this.db.query<ExpenseRow>(
+      `UPDATE project_expenses SET approval_status = $4, reviewed_by = $5, reviewed_at = now()
+       WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND approval_status = 'pending'
+       RETURNING ${EXPENSE_COLUMNS}`,
+      [expenseId, projectId, tenantId, status, userId],
+    );
+    return rows[0] ? toExpense(rows[0]) : null;
   }
 }

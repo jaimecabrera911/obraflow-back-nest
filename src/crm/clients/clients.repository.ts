@@ -1,3 +1,4 @@
+import type { DbTx } from '../../database/transaction.js';
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../../common/http/api-error.js';
 import {
@@ -212,8 +213,9 @@ export class ClientsRepository {
     tenantId: string,
     branchId: string,
     input: CreateClientInput,
+    outer?: DbTx,
   ): Promise<string> {
-    return this.db.transaction(async (tx) => {
+    const run = async (tx: DbTx): Promise<string> => {
       let clientId: string;
       try {
         const { rows } = await tx.query<{ id: string }>(
@@ -265,7 +267,8 @@ export class ClientsRepository {
         );
       }
       return clientId;
-    });
+    };
+    return outer ? run(outer) : this.db.transaction(run);
   }
 
   /** UPDATE solo de las columnas enviadas (undefined = no tocar). */

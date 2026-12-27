@@ -275,7 +275,7 @@ describe('ProjectsService.createDirectProject', () => {
 
    it('returns BUDGET_ALREADY_HAS_PROJECT when the budget uniqueness constraint rejects an insert', async () => {
      const query = vi.fn(async (sql: string) => {
-       if (sql.includes('FROM budgets')) return { rows: [{ chapters: [], client_name: 'Cliente' }] };
+       if (sql.includes('FROM budgets')) return { rows: [{ chapters: [], client_name: 'Cliente', status: 'approved' }] };
        if (sql.includes('tenant_project_sequences')) return { rows: [{ project_number: 1 }] };
        throw Object.assign(new Error('duplicate budget'), {
          code: '23505',
@@ -311,13 +311,13 @@ describe('ProjectsService.createDirectProject', () => {
             client_id: '',
             deal_id: null,
             budget_id: null,
-            code: params[2],
-            name: params[3],
-            address: params[4],
-            client_name: params[5],
-            status: params[6],
-            currency: params[7],
-            initial_budget: params[8],
+            code: params[5],
+            name: params[6],
+            address: params[7],
+            client_name: params[8],
+            status: params[16],
+            currency: params[17],
+            initial_budget: params[18],
             start_date: null,
             estimated_end_date: null,
             created_at: '2026-12-10 09:22:31+00',
@@ -362,6 +362,54 @@ describe('ProjectsService.createDirectProject', () => {
     expect(err.getStatus()).toBe(409);
     expect(err.code).toBe('PROJECT_CODE_ALREADY_EXISTS');
     const params = query.mock.calls[0]?.[1] as unknown[];
-    expect(params[2]).toBe('AB-1');
+    // Con código propio no se consume el consecutivo: la primera consulta es el INSERT.
+    expect(params[5]).toBe('AB-1');
+    expect(params[16]).toBe('active');
+    expect(params[17]).toBe('COP');
+  });
+});
+
+describe('ProjectsService: presupuesto aprobado (RN-004)', () => {
+  const create = (rows: Rows) => {
+    const { service, query } = serviceWith((sql) => (sql.includes('FROM budgets') ? rows : []));
+    const body = CreateDirectProjectBody.parse({ name: 'Obra norte', code: 'X-1', budgetId: 'b1' });
+    return { result: service.createDirectProject('t1', body), query };
+  };
+  const inserted = (query: ReturnType<typeof serviceWith>['query']) =>
+    query.mock.calls.some(([sql]) => sql.includes('INSERT INTO projects'));
+
+  it.each(['draft', 'sent'])('no crea obra desde un presupuesto %s', async (status) => {
+    const { result, query } = create([{ chapters: [], client_name: 'C', status }]);
+    const err = await captureError(result);
+    expect([err.getStatus(), err.code]).toEqual([409, 'BUDGET_NOT_APPROVED']);
+    expect(inserted(query)).toBe(false);
+  });
+
+  it('presupuesto inexistente o de otra empresa -> 404', async () => {
+    const { result, query } = create([]);
+    expect((await captureError(result)).getStatus()).toBe(404);
+    expect(inserted(query)).toBe(false);
+  });
+
+  const current = {
+    id: 'p1', branch_id: '', client_id: '', deal_id: null, budget_id: 'b1', code: 'X', name: 'Obra',
+    address: '', client_name: '', status: 'active', currency: 'COP', initial_budget: 1000,
+    start_date: null, estimated_end_date: null, created_at: '2026-12-10 09:22:31+00',
+  };
+  const patching = (approved: boolean) =>
+    serviceWith((sql) => {
+      if (sql.includes('JOIN budgets')) return approved ? [{}] : [];
+      if (sql.includes('project_budget_items')) return [];
+      return [current];
+    }).service;
+
+  it('no cambia el valor base de una obra con presupuesto aprobado', async () => {
+    const err = await captureError(patching(true).updateProject('t1', 'p1', { initialBudget: 2000 }));
+    expect([err.getStatus(), err.code]).toEqual([409, 'BUDGET_LOCKED']);
+  });
+
+  it('admite reenviar el mismo valor, y cambiarlo sin presupuesto aprobado', async () => {
+    await expect(patching(true).updateProject('t1', 'p1', { initialBudget: 1000 })).resolves.toBeDefined();
+    await expect(patching(false).updateProject('t1', 'p1', { initialBudget: 2000 })).resolves.toBeDefined();
   });
 });

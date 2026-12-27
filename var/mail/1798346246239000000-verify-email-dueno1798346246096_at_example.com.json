@@ -1,0 +1,8 @@
+{
+  "from": "ObraFlow \u003cjesse.goodwin53@ethereal.email\u003e",
+  "to": "dueno1798346246096@example.com",
+  "toName": "dueno",
+  "subject": "Verifica tu email en ObraFlow",
+  "html": "\u003c!DOCTYPE html\u003e\n\u003chtml lang=\"es\"\u003e\n\u003cbody style=\"font-family: system-ui, sans-serif; line-height: 1.5; color: #1f2937\"\u003e\n\u003cp\u003eHola dueno,\u003c/p\u003e\n\u003cp\u003eGracias por crear tu empresa en ObraFlow. Confirma tu email para poder iniciar sesión:\u003c/p\u003e\n\u003cp\u003e\u003ca href=\"http://localhost:8899/verificar-email?token=RVk3vZbmpHPEZidyX1n1PXsbZ6oxTPOWe7j-i4F1BIw\"\u003eVerificar mi email\u003c/a\u003e\u003c/p\u003e\n\u003cp\u003eEl enlace caduca en 24 horas. Si no creaste esta cuenta, ignora este mensaje.\u003c/p\u003e\n\n\u003cp style=\"color: #6b7280; font-size: 13px\"\u003eObraFlow\u003c/p\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n",
+  "sentAt": "2026-12-27T04:37:26.239Z"
+}

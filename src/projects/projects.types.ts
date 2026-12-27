@@ -19,6 +19,10 @@ export interface ProjectResponse {
   status: string;
   currency: string;
   initialBudget: number;
+  /** Valor de venta del presupuesto aprobado (con AIU/IVA); 0 sin presupuesto aprobado. */
+  contractValue: number;
+  /** Tiene presupuesto vinculado aprobado o congelado. */
+  hasContract: boolean;
   budgetItemsCount: number;
   startDate: string | null;
   estimatedEndDate: string | null;

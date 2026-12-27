@@ -1,3 +1,5 @@
+export type ExpenseApprovalStatus = 'approved' | 'pending' | 'rejected';
+
 /** Categorías válidas de gasto (validExpenseCategories en Go). */
 export const EXPENSE_CATEGORIES = [
   'material',
@@ -23,6 +25,7 @@ export interface CostingChapter {
 }
 
 export interface Expense {
+  approvalStatus: ExpenseApprovalStatus;
   id: string;
   projectId: string;
   chapterId: string | null;
@@ -47,6 +50,8 @@ export interface Expense {
 }
 
 export interface ChangeOrder {
+  /** Motivo del rechazo del cliente; se omite si no hay. */
+  rejectionComment?: string;
   id: string;
   projectId: string;
   chapterId: string | null;
@@ -79,6 +84,8 @@ export interface ExpenseReceiptFile {
 export interface CostingSummary {
   totalBudget: number;
   totalSpent: number;
+  /** Gastos por aprobar; no cuentan en totalSpent. */
+  pendingSpent: number;
   remaining: number;
   utilizationPct: number;
 }
@@ -113,6 +120,16 @@ export interface CreateExpenseInput {
   vendor: string;
   date: string;
   notes: string | null;
+  clientRequestId?: string | null;
+}
+
+/** Evidencia de la firma del cliente en una orden de cambio. */
+export interface ChangeOrderSignature {
+  signerName: string;
+  signerIdNumber: string;
+  signaturePng: string;
+  ip: string;
+  userAgent: string;
 }
 
 export interface CreateChangeOrderInput {

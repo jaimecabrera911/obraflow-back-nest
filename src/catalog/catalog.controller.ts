@@ -48,12 +48,12 @@ function presentItem(
     name: item.name,
     category: item.category,
     unit: item.unit,
-    unitCost: item.unitCost,
+    unitCost: canSeePrice ? item.unitCost : 0,
     priceIncludesTax: item.priceIncludesTax,
     taxes: item.taxes,
     taxPercentage: item.taxPercentage,
-    unitCostBeforeTax: item.unitCostBeforeTax,
-    unitCostWithTax: item.unitCostWithTax,
+    unitCostBeforeTax: canSeePrice ? item.unitCostBeforeTax : 0,
+    unitCostWithTax: canSeePrice ? item.unitCostWithTax : 0,
     kind: item.kind,
     // Precios de proveedor: solo con permiso de márgenes (igual que /catalog/:id/suppliers).
     offers: item.offers.map((o) => {
@@ -149,7 +149,7 @@ export class CatalogController {
       ...toSaveInput(body),
       id: body.id,
     });
-    return presentItem(item);
+    return presentItem(item, auth.hasPermission(PRICE_PERMISSION));
   }
 
   /** Declarada antes de las rutas con :id. */
@@ -157,7 +157,8 @@ export class CatalogController {
   @Post('seed')
   async seed(@CurrentAuth() auth: AuthContext) {
     const items = await this.service.seedDefaults(auth.tenantId, auth.userId);
-    return { data: items.map((i) => presentItem(i)) };
+    const canSeePrice = auth.hasPermission(PRICE_PERMISSION);
+    return { data: items.map((i) => presentItem(i, canSeePrice)) };
   }
 
   @RequirePermissions('catalog.manage')
@@ -168,12 +169,16 @@ export class CatalogController {
     @Body(new ZodValidationPipe(UpdateCatalogItemBody))
     body: UpdateCatalogItemBodyInput,
   ) {
-    const item = await this.service.update(
-      auth.tenantId,
-      id,
-      toSaveInput(body),
-    );
-    return presentItem(item);
+    const canSeePrice = auth.hasPermission(PRICE_PERMISSION);
+    const input = toSaveInput(body);
+    // Quien no ve el costo lo recibe en 0: al guardar se conserva el real.
+    if (!canSeePrice) {
+      const stored = await this.service.get(auth.tenantId, id);
+      input.unitCost = stored.unitCost;
+      input.priceIncludesTax = stored.priceIncludesTax;
+    }
+    const item = await this.service.update(auth.tenantId, id, input);
+    return presentItem(item, canSeePrice);
   }
 
   @RequirePermissions('catalog.manage')

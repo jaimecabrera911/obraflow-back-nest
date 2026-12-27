@@ -79,6 +79,9 @@ export const exClient: M = {
 };
 
 export const exDeal: M = {
+  // origin solo aparece en tratos web; proposalStatus es null sin propuesta.
+  origin: 'web',
+  proposalStatus: null,
   id: 'f7a8b9c0-1d2e-4f3a-8b4c-5d6e7f8a9b0c',
   clientId: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
   client: {
@@ -155,6 +158,12 @@ export const exBudget: M = {
   sellerCommissionPercentage: 3,
   sellerName: 'Carlos Mendoza',
   chapters: [],
+  // Se omiten cuando no aplican.
+  sentAt: '2026-12-09T15:00:00.000Z',
+  openedAt: '2026-12-10T15:00:00.000Z',
+  changesRequestedAt: '2026-12-11T15:00:00.000Z',
+  changeRequestedBy: 'Mariana',
+  changeRequestComment: 'Cambiar el enchape',
   createdAt: '2026-12-08T15:00:00.000Z',
   updatedAt: '2026-12-08T15:00:00.000Z',
 };
@@ -226,6 +235,8 @@ export const exProject: M = {
   status: 'planning',
   currency: 'COP',
   initialBudget: 245000000,
+  contractValue: 0,
+  hasContract: false,
   budgetItemsCount: 18,
   startDate: '2027-01-15T00:00:00.000Z',
   estimatedEndDate: '2027-12-20T00:00:00.000Z',

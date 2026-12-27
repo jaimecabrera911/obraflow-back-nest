@@ -40,6 +40,8 @@ import {
 } from './designs.dto.js';
 import type { DesignPhoto, DesignProject } from './designs.repository.js';
 import { DesignsService } from './designs.service.js';
+import { canViewMargins, forViewer } from '../security/margin-redaction.js';
+import { redactDesign, restoreDesignCosts } from './designs.redaction.js';
 
 @Controller('designs')
 export class DesignsController {
@@ -53,25 +55,26 @@ export class DesignsController {
     query: ListDesignsQueryInput,
   ): Promise<{ data: DesignProject[] }> {
     const data = await this.service.list(auth.tenantId, query);
-    return { data };
+    return { data: canViewMargins(auth) ? data : data.map(redactDesign) };
   }
 
   @RequirePermissions('designs.manage')
   @Post()
-  create(
+  async create(
     @CurrentAuth() auth: AuthContext,
     @Body(...DesignCreatePipes) body: SaveDesignInput,
   ): Promise<DesignProject> {
-    return this.service.create(auth.tenantId, auth.userId, body);
+    const design = await this.service.create(auth.tenantId, auth.userId, body);
+    return forViewer(auth, design, redactDesign);
   }
 
   @RequirePermissions('designs.view')
   @Get(':id')
-  get(
+  async get(
     @CurrentAuth() auth: AuthContext,
     @Param('id', new UuidParamPipe(DESIGN_ID_MESSAGE)) id: string,
   ): Promise<DesignProject> {
-    return this.service.get(auth.tenantId, id);
+    return forViewer(auth, await this.service.get(auth.tenantId, id), redactDesign);
   }
 
   @RequirePermissions('designs.manage')
@@ -83,8 +86,10 @@ export class DesignsController {
   ): Promise<DesignProject> {
     // El id se valida antes que el body, como en Go.
     const id = parseUuid(rawId, DESIGN_ID_MESSAGE);
-    const body = applyPipes<SaveDesignInput>(DesignUpdatePipes, rawBody);
-    return this.service.update(auth.tenantId, id, body);
+    let body = applyPipes<SaveDesignInput>(DesignUpdatePipes, rawBody);
+    if (!canViewMargins(auth))
+      body = restoreDesignCosts(await this.service.get(auth.tenantId, id), body);
+    return forViewer(auth, await this.service.update(auth.tenantId, id, body), redactDesign);
   }
 
   @RequirePermissions('designs.manage')

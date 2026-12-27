@@ -340,36 +340,6 @@ describe('DailyLogsService: orden y reglas de normalización (Go)', () => {
       query.mock.calls.filter(([sql]) => sql.includes('INSERT')).length,
     ).toBe(1);
   });
-
-  it('builds public photo URLs with the /public prefix', async () => {
-    const { db } = fakeDb((sql) => {
-      if (sql.includes('FROM project_daily_logs'))
-        return [logRow({ visible_to_client: true })];
-      if (sql.includes('FROM project_daily_log_photos'))
-        return [
-          {
-            id: 'ph1',
-            log_id: 'log-1',
-            caption: 'Muro',
-            created_at: '2026-12-09 11:00:00+00',
-          },
-        ];
-      return [];
-    });
-    const service = new DailyLogsService(new DailyLogsRepository(db));
-
-    const [log] = await service.listPublic('p1');
-
-    expect(log?.photos).toEqual([
-      {
-        id: 'ph1',
-        logId: 'log-1',
-        url: '/public/projects/p1/daily-logs/log-1/photos/ph1/file',
-        caption: 'Muro',
-        createdAt: '2026-12-09T11:00:00Z',
-      },
-    ]);
-  });
 });
 
 describe('validación de fotos (handler Go)', () => {

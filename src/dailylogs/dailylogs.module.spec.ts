@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../database/database.service.js';
 import { DailyLogsController } from './dailylogs.controller.js';
 import { DailyLogsModule } from './dailylogs.module.js';
-import { PublicDailyLogsController } from './public-dailylogs.controller.js';
 
 describe('DailyLogsModule (arranque)', () => {
   let app: INestApplication | undefined;
@@ -24,9 +23,6 @@ describe('DailyLogsModule (arranque)', () => {
 
     expect(moduleRef.get(DailyLogsController)).toBeInstanceOf(
       DailyLogsController,
-    );
-    expect(moduleRef.get(PublicDailyLogsController)).toBeInstanceOf(
-      PublicDailyLogsController,
     );
     app = moduleRef.createNestApplication();
     await app.init();

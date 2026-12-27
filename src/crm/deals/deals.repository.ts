@@ -1,3 +1,4 @@
+import type { DbTx } from '../../database/transaction.js';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
 import {
@@ -35,6 +36,8 @@ type DealRow = {
   assigned_user_id: string | null;
   lost_reason: string | null;
   notes: string | null;
+  origin?: string | null;
+  proposal_status?: 'draft' | 'sent' | 'opened' | 'approved' | null;
   visit_date: string | null;
   visit_photos_count: number;
   cover_survey_photo_id: string | null;
@@ -46,11 +49,16 @@ type DealRow = {
 const DEAL_SELECT_SQL = `
 		SELECT d.id, d.code, d.client_id, c.id AS client_ref_id, c.name AS client_name, d.branch_id, b.id AS branch_ref_id, b.name AS branch_name, b.code AS branch_code,
 		       d.title, d.project_id, d.stage, d.currency, d.estimated_value,
-		       d.expected_close_date, d.assigned_user_id, d.lost_reason, d.notes,
+		       d.expected_close_date, d.assigned_user_id, d.lost_reason, d.notes, d.origin,
 		       to_char(s.visit_date, 'YYYY-MM-DD') AS visit_date,
 		       COALESCE((SELECT count(*)::int FROM crm_deal_survey_photos p WHERE p.deal_id = d.id AND p.tenant_id = d.tenant_id), 0) AS visit_photos_count,
 		       (SELECT p.id::text FROM crm_deal_survey_photos p WHERE p.deal_id = d.id AND p.tenant_id = d.tenant_id ORDER BY p.created_at ASC LIMIT 1) AS cover_survey_photo_id,
-		       d.created_at, d.updated_at
+		       d.created_at, d.updated_at,
+		       (SELECT CASE WHEN pb.status IN ('approved', 'frozen') THEN 'approved'
+		                    WHEN pb.status = 'sent' AND pb.opened_at IS NOT NULL THEN 'opened'
+		                    ELSE pb.status END
+		          FROM budgets pb WHERE pb.deal_id = d.id AND pb.tenant_id = d.tenant_id
+		         ORDER BY pb.created_at DESC LIMIT 1) AS proposal_status
 		FROM crm_deals d
 		INNER JOIN crm_clients c ON c.id = d.client_id
 		INNER JOIN branches b ON b.id = d.branch_id
@@ -85,6 +93,8 @@ function toDealResponse(row: DealRow): DealResponse {
     assignedUserId: row.assigned_user_id,
     lostReason: row.lost_reason,
     notes: row.notes,
+    ...(row.origin ? { origin: row.origin } : {}),
+    proposalStatus: row.proposal_status ?? null,
     visitDate: row.visit_date,
     visitPhotosCount: row.visit_photos_count,
     coverSurveyPhotoId: row.cover_survey_photo_id,
@@ -219,8 +229,9 @@ export class DealsRepository {
     tenantId: string,
     input: CreateDealInput,
     resolved: NewDealResolved,
+    outer?: DbTx,
   ): Promise<string> {
-    return this.db.transaction(async (tx) => {
+    const run = async (tx: DbTx): Promise<string> => {
       const seqRow = (
         await tx.query<{ seq: number }>(
           `
@@ -258,7 +269,8 @@ export class DealsRepository {
         ],
       );
       return rows[0].id;
-    });
+    };
+    return outer ? run(outer) : this.db.transaction(run);
   }
 
   /** UPDATE dinámico: solo las columnas presentes en `input` (como UpdateDeal de Go). */

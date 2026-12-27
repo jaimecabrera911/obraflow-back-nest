@@ -40,7 +40,7 @@ describe('DealsController (HTTP)', () => {
     app = moduleRef.createNestApplication();
     // Sustituye al SecurityGuard: el tenant llega en la petición como en producción.
     app.use((req: { auth?: unknown }, _res: unknown, next: () => void) => {
-      req.auth = { tenantId: TENANT };
+      req.auth = { tenantId: TENANT, hasPermission: () => true };
       next();
     });
     app.useGlobalFilters(new ApiErrorFilter());

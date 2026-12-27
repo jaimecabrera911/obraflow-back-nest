@@ -25,7 +25,12 @@ export class RateLimitGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<Request>();
 
+    const rules = this.reflector.getAllAndMerge<RateLimitRule[]>(
+      RATE_LIMIT_KEY,
+      [context.getHandler(), context.getClass()],
+    );
     if (
+      !rules?.some((rule) => rule.replacesGlobal) &&
       !this.limiter.allow(
         `global:${clientIp(req)}`,
         GLOBAL_LIMIT,
@@ -34,10 +39,6 @@ export class RateLimitGuard implements CanActivate {
     )
       throw this.limited();
 
-    const rules = this.reflector.getAllAndMerge<RateLimitRule[]>(
-      RATE_LIMIT_KEY,
-      [context.getHandler(), context.getClass()],
-    );
     for (const rule of rules) {
       if (
         !this.limiter.allow(

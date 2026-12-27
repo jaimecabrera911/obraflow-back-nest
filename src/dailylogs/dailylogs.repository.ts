@@ -97,61 +97,28 @@ export class DailyLogsRepository {
       [tenantId, projectId],
     );
     const logs = rows.map(toDailyLog);
-    await this.loadPhotos(tenantId, projectId, logs, false);
+    await this.loadPhotos(tenantId, projectId, logs);
     return logs;
   }
 
-  async listPublic(projectId: string): Promise<DailyLogResponse[]> {
-    const { rows } = await this.db.query<DailyLogRow>(
-      `${DAILY_LOG_SELECT}
-			WHERE project_id = $1 AND visible_to_client = true
-			ORDER BY log_date DESC, created_at DESC
-		`,
-      [projectId],
-    );
-    const logs = rows.map(toDailyLog);
-    await this.loadPhotos('', projectId, logs, true);
-    return logs;
-  }
-
-  /**
-   * Carga las fotos de las entradas. La vista pública no filtra por tenant, igual que el Go.
-   * Las fotos de entradas que no están en la lista se descartan.
-   */
-  private async loadPhotos(
-    tenantId: string,
-    projectId: string,
-    logs: DailyLogResponse[],
-    isPublic: boolean,
-  ): Promise<void> {
+  /** Carga las fotos de las entradas; las de entradas que no están en la lista se descartan. */
+  private async loadPhotos(tenantId: string, projectId: string, logs: DailyLogResponse[]): Promise<void> {
     if (logs.length === 0) return;
 
-    const { rows } = isPublic
-      ? await this.db.query<PhotoRow>(
-          `
-				SELECT id, log_id, caption, created_at
-				FROM project_daily_log_photos
-				WHERE project_id = $1
-				ORDER BY created_at ASC
-			`,
-          [projectId],
-        )
-      : await this.db.query<PhotoRow>(
-          `
+    const { rows } = await this.db.query<PhotoRow>(
+      `
 				SELECT id, log_id, caption, created_at
 				FROM project_daily_log_photos
 				WHERE tenant_id = $1 AND project_id = $2
 				ORDER BY created_at ASC
 			`,
-          [tenantId, projectId],
-        );
+      [tenantId, projectId],
+    );
 
     const byLog = new Map<string, DailyLogResponse>();
     for (const log of logs) byLog.set(log.id, log);
 
-    const prefix = isPublic
-      ? `/public/projects/${projectId}`
-      : `/crm/projects/${projectId}`;
+    const prefix = `/crm/projects/${projectId}`;
     for (const row of rows) {
       const log = byLog.get(row.log_id);
       if (!log) continue;
@@ -294,26 +261,6 @@ export class DailyLogsRepository {
 			WHERE id = $1 AND log_id = $2 AND project_id = $3 AND tenant_id = $4
 		`,
         [photoId, logId, projectId, tenantId],
-      )
-    ).rows[0];
-    return this.resolveFile(row);
-  }
-
-  async findPublicPhotoFile(
-    projectId: string,
-    logId: string,
-    photoId: string,
-  ): Promise<PhotoFile | null> {
-    const row = (
-      await this.db.query<StoredFileRow>(
-        `
-			SELECT p.content_type, p.image_data, p.storage_key
-			FROM project_daily_log_photos p
-			JOIN project_daily_logs l ON l.id = p.log_id
-			WHERE p.id = $1 AND p.log_id = $2 AND p.project_id = $3
-			  AND l.visible_to_client = true
-		`,
-        [photoId, logId, projectId],
       )
     ).rows[0];
     return this.resolveFile(row);
