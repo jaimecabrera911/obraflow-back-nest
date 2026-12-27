@@ -23,6 +23,8 @@ export interface ProjectResponse {
   contractValue: number;
   /** Tiene presupuesto vinculado aprobado o congelado. */
   hasContract: boolean;
+  /** Solo en el listado: asignados sin projects.view_all. */
+  teamCount?: number;
   budgetItemsCount: number;
   startDate: string | null;
   estimatedEndDate: string | null;
@@ -55,6 +57,7 @@ export interface ConvertedProjectResponse {
 
 /** Fila de `projects` tal como la devuelve el SELECT/RETURNING de Go. */
 export interface ProjectRow {
+  team_count?: number;
   id: string;
   branch_id: string;
   client_id: string;

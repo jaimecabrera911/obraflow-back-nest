@@ -15,6 +15,7 @@ import {
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { AuthContext } from '../security/auth-context.js';
+import { ProjectOpenGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import { DailyLogPhotoInterceptor } from './dailylogs.photo-upload.interceptor.js';
@@ -58,6 +59,7 @@ export class DailyLogsController {
   }
 
   @RequirePermissions('dailylogs.view')
+  @UseGuards(ProjectOpenGuard)
   @Post()
   create(
     @CurrentAuth() auth: AuthContext,
@@ -92,6 +94,7 @@ export class DailyLogsController {
   /** multipart/form-data con el campo `file` (JPEG, PNG o WebP, máx. 2 MiB) y `caption` opcional. */
   @RequirePermissions('dailylogs.view')
   @UseInterceptors(DailyLogPhotoInterceptor)
+  @UseGuards(ProjectOpenGuard)
   @Post(':logId/photos')
   async uploadPhoto(
     @CurrentAuth() auth: AuthContext,

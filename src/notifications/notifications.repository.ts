@@ -41,6 +41,15 @@ export class NotificationsRepository {
     return rows;
   }
 
+  async createForUsers(tenantId: string, userIds: string[], input: NewNotification): Promise<void> {
+    await this.db.query(
+      `INSERT INTO notifications (tenant_id, user_id, type, title, body, entity_type, entity_id)
+       SELECT m.tenant_id, m.user_id, $3::text, $4::text, $5::text, $6::text, $7::uuid
+       FROM memberships m WHERE m.tenant_id = $1 AND m.user_id = ANY($2::uuid[])`,
+      [tenantId, userIds, input.type, input.title, input.body, input.entityType, input.entityId],
+    );
+  }
+
   async list(tenantId: string, userId: string): Promise<{ items: Notification[]; unread: number }> {
     const { rows } = await this.db.query<NotificationRow>(
       `SELECT id, type, title, body, entity_type, entity_id, created_at, read_at FROM notifications

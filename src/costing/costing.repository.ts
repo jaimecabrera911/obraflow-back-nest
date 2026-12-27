@@ -221,15 +221,16 @@ export class CostingRepository {
     return rows.map(toChapter);
   }
 
-  async listExpenses(tenantId: string, projectId: string): Promise<Expense[]> {
+  /** Con `createdBy`, solo los gastos que registró ese usuario. */
+  async listExpenses(tenantId: string, projectId: string, createdBy?: string): Promise<Expense[]> {
     const { rows } = await this.db.query<ExpenseRow>(
       `
 			SELECT ${EXPENSE_COLUMNS}
 			FROM project_expenses
-			WHERE tenant_id = $1 AND project_id = $2
+			WHERE tenant_id = $1 AND project_id = $2 AND ($3::uuid IS NULL OR created_by = $3)
 			ORDER BY created_at DESC
 		`,
-      [tenantId, projectId],
+      [tenantId, projectId, createdBy ?? null],
     );
     return rows.map(toExpense);
   }
@@ -536,6 +537,27 @@ export class CostingRepository {
       fileSize: row.file_size,
       createdAt: isoUtc(row.created_at),
     };
+  }
+
+  /** El usuario subió el comprobante o registró un gasto que lo usa. */
+  async isOwnReceipt(tenantId: string, projectId: string, receiptId: string, userId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ found: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM project_expense_receipts
+                      WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND created_by = $4)
+           OR EXISTS (SELECT 1 FROM project_expenses
+                      WHERE project_id = $2 AND tenant_id = $3 AND created_by = $4
+                        AND receipt_url ILIKE '%/expense-receipts/' || $1::text || '/file%') AS found`,
+      [receiptId, projectId, tenantId, userId],
+    );
+    return rows[0]?.found === true;
+  }
+
+  async isProjectCompleted(tenantId: string, projectId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ found: boolean }>(
+      "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND tenant_id = $2 AND status = 'completed') AS found",
+      [projectId, tenantId],
+    );
+    return rows[0]?.found === true;
   }
 
   async findExpenseReceiptFile(

@@ -5,7 +5,8 @@ export type NotificationType =
   | 'change_order_signed'
   | 'change_order_rejected'
   | 'change_order_requested'
-  | 'expense_pending';
+  | 'expense_pending'
+  | 'project_assigned';
 
 /** Aviso a crear. Los textos van en español y nunca llevan importes. */
 export interface NewNotification {

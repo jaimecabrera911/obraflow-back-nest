@@ -720,4 +720,23 @@ describe('CostingService: aprobaciones y solicitudes', () => {
       code: 'CHANGE_ORDER_NOT_PENDING',
     });
   });
+
+  it('sin costing.manage solo devuelve los gastos propios, con los totales de la obra', async () => {
+    const listExpenses = vi.fn(async (_t: string, _p: string, by?: string) =>
+      by ? [expense({ id: 'mine', amount: 10 })] : [expense({ id: 'mine', amount: 10 }), expense({ id: 'other', amount: 20 })],
+    );
+    const { service } = makeService({ listExpenses });
+    const costing = await service.getProjectCosting('t1', 'p1', 'u1');
+    expect(costing.expenses.map((e) => e.id)).toEqual(['mine']);
+    expect(costing.summary.totalSpent).toBe(30);
+  });
+
+  it('obra entregada: 409 al registrar un gasto, y el comprobante ajeno es 404', async () => {
+    const { service } = makeService({
+      isProjectCompleted: vi.fn().mockResolvedValue(true),
+      isOwnReceipt: vi.fn().mockResolvedValue(false),
+    });
+    await expect(service.createExpense('t1', 'p1', 'u1', {} as never, false)).rejects.toMatchObject({ code: 'PROJECT_CLOSED' });
+    await expect(service.getExpenseReceiptFile('t1', 'p1', 'r1', 'u1')).rejects.toMatchObject({ status: 404 });
+  });
 });

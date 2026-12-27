@@ -1,5 +1,6 @@
 import '../config/load-env.js';
 import pg from 'pg';
+import { seedFieldRoles } from '../auth/field-roles.js';
 import { SYSTEM_ROLES } from '../auth/permissions.js';
 import { hashPassword } from '../crypto/argon2.js';
 import { withTransaction } from '../database/transaction.js';
@@ -90,6 +91,8 @@ export async function createPlatformAdmin(
         }
         if (sysRole.name === 'owner') ownerRoleId = roleId;
       }
+
+      await seedFieldRoles((sql, params) => tx.query(sql, params), tenantId);
 
       await tx.query(
         'INSERT INTO memberships (tenant_id, user_id, role_id) VALUES ($1, $2, $3)',

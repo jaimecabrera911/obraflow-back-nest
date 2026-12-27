@@ -27,6 +27,16 @@ export class NotificationsService {
     }
   }
 
+  /** Aviso dirigido a usuarios concretos, tengan el rol que tengan. Tampoco lanza. */
+  async notifyUsers(tenantId: string, userIds: string[], input: NewNotification): Promise<void> {
+    if (userIds.length === 0) return;
+    try {
+      await this.repo.createForUsers(tenantId, userIds, input);
+    } catch (error) {
+      this.logFailure(`aviso ${input.type}`, error);
+    }
+  }
+
   list(tenantId: string, userId: string) {
     return this.repo.list(tenantId, userId);
   }

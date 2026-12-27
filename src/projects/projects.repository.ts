@@ -94,6 +94,13 @@ function chapterBaseCost(chapter: ChapterSeed): number {
   return total;
 }
 
+/** Personal de campo asignado: quien ve todas las obras (p. ej. el propietario que la creó) no cuenta. */
+const TEAM_COUNT_COLUMN = `(SELECT COUNT(*)::int FROM project_members pm
+  JOIN memberships m ON m.user_id = pm.user_id AND m.tenant_id = pm.tenant_id
+  WHERE pm.project_id = projects.id AND pm.tenant_id = projects.tenant_id
+    AND NOT EXISTS (SELECT 1 FROM role_permissions rp
+                    WHERE rp.role_id = m.role_id AND rp.permission_key = 'projects.view_all')) AS team_count`;
+
 function toProjectResponse(
   row: ProjectRow,
   budgetItemsCount: number,
@@ -121,6 +128,7 @@ function toProjectResponse(
     initialBudget: row.initial_budget,
     contractValue: 0,
     hasContract: false,
+    ...(row.team_count !== undefined ? { teamCount: Number(row.team_count) } : {}),
     budgetItemsCount,
     startDate: isoUtc(row.start_date),
     estimatedEndDate: isoUtc(row.estimated_end_date),
@@ -257,7 +265,7 @@ export class ProjectsRepository {
   async listProjects(tenantId: string, onlyUserId?: string): Promise<ProjectResponse[]> {
     const { rows } = await this.db.query<ProjectRow>(
       `
-		SELECT ${PROJECT_COLUMNS}
+		SELECT ${PROJECT_COLUMNS}, ${TEAM_COUNT_COLUMN}
 		FROM projects
 		WHERE tenant_id = $1
 		  AND ($2::uuid IS NULL OR id IN (SELECT project_id FROM project_members WHERE user_id = $2 AND tenant_id = $1))
@@ -692,16 +700,24 @@ export class ProjectsRepository {
   }
 
   /** Reemplaza el equipo. Ignora ids que no son miembros activos del tenant (devuelve los aceptados). */
-  async replaceTeam(tenantId: string, projectId: string, userIds: string[]): Promise<void> {
-    await this.db.transaction(async (tx) => {
+  async replaceTeam(tenantId: string, projectId: string, userIds: string[]): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      // Bloquea la obra: dos guardados simultáneos no avisan dos veces a la misma persona.
+      await tx.query('SELECT id FROM projects WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [projectId, tenantId]);
+      const before = await tx.query<{ user_id: string }>(
+        'SELECT user_id FROM project_members WHERE project_id = $1 AND tenant_id = $2',
+        [projectId, tenantId],
+      );
       await tx.query('DELETE FROM project_members WHERE project_id = $1 AND tenant_id = $2', [projectId, tenantId]);
-      if (userIds.length === 0) return;
-      await tx.query(
+      if (userIds.length === 0) return [];
+      const added = await tx.query<{ user_id: string }>(
         `INSERT INTO project_members (project_id, user_id, tenant_id)
          SELECT $1, m.user_id, $2 FROM memberships m WHERE m.tenant_id = $2 AND m.user_id = ANY($3::uuid[])
-         ON CONFLICT DO NOTHING`,
+         ON CONFLICT DO NOTHING RETURNING user_id`,
         [projectId, tenantId, userIds],
       );
+      const previous = new Set(before.rows.map((row) => row.user_id));
+      return added.rows.map((row) => row.user_id).filter((id) => !previous.has(id));
     });
   }
 

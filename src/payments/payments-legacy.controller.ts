@@ -26,7 +26,8 @@ const paymentIdPipe = new UuidParamPipe(PAYMENT_ID_MESSAGE);
 
 /**
  * Rutas legacy `/api/v1/crm/projects/:id/payments` (portal y clientes existentes).
- * Conservan sus permisos originales y delegan en PaymentsService.
+ * Delegan en PaymentsService. Registrar y borrar abonos exige además payments.manage: costing.manage solo
+ * no da acceso a cobros.
  */
 @UseGuards(ProjectScopeGuard)
 @Controller('crm/projects')
@@ -42,7 +43,7 @@ export class LegacyProjectPaymentsController {
     return { items: await this.service.legacyList(auth.tenantId, projectId) };
   }
 
-  @RequirePermissions('costing.manage')
+  @RequirePermissions('costing.manage', 'payments.manage')
   @Post(':id/payments')
   add(
     @CurrentAuth() auth: AuthContext,
@@ -52,7 +53,7 @@ export class LegacyProjectPaymentsController {
     return this.service.legacyAdd(auth.tenantId, projectId, auth.userId, body);
   }
 
-  @RequirePermissions('costing.manage')
+  @RequirePermissions('costing.manage', 'payments.manage')
   @Delete(':id/payments/:paymentId')
   @HttpCode(204)
   async remove(

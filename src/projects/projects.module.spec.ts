@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseService } from '../database/database.service.js';
+import { MailService } from '../mail/mail.service.js';
 import { DealConversionController } from './deal-conversion.controller.js';
 import { ProjectsController } from './projects.controller.js';
 import { ProjectsModule } from './projects.module.js';
@@ -20,6 +21,8 @@ describe('ProjectsModule (arranque)', () => {
     })
       .overrideProvider(DatabaseService)
       .useValue(db)
+      .overrideProvider(MailService)
+      .useValue({ send: vi.fn() })
       .compile();
 
     expect(moduleRef.get(ProjectsController)).toBeInstanceOf(

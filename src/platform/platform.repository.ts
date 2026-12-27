@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { seedFieldRoles } from '../auth/field-roles.js';
 import { SYSTEM_ROLES } from '../auth/permissions.js';
 import { escapeLike, isoUtc, paginationMeta } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -176,6 +177,8 @@ export class PlatformRepository {
         }
         if (sysRole.name === 'owner') ownerRoleId = roleRow.id;
       }
+
+      await seedFieldRoles((sql, params) => tx.query(sql, params), tenant.id);
 
       const inv = (
         await tx.query<{ id: string; email: string; expires_at: string }>(

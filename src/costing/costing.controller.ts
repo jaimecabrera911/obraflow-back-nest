@@ -18,6 +18,7 @@ import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { Response } from 'express';
 import { parseUuid } from '../common/http/helpers.js';
 import { validationError } from '../common/http/api-error.js';
+import { ProjectOpenGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import type { AuthContext } from '../security/auth-context.js';
@@ -49,6 +50,9 @@ const QuoteBody = z.object({
   chapterId: z.string().nullish(),
 });
 
+/** Sin costing.manage cada quien ve solo sus gastos y comprobantes. */
+const ownOnly = (auth: AuthContext) => (auth.hasPermission('costing.manage') ? undefined : auth.userId);
+
 const MSG_PROJECT_ID = 'El ID del proyecto debe ser un UUID válido';
 const MSG_EXPENSE_ID = 'El ID del gasto debe ser un UUID válido';
 const MSG_RECEIPT_ID = 'El ID del comprobante debe ser un UUID válido';
@@ -64,7 +68,7 @@ export class CostingController {
   @Get('costing')
   async getCosting(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     const projectId = parseUuid(id, MSG_PROJECT_ID);
-    const costing = await this.service.getProjectCosting(auth.tenantId, projectId);
+    const costing = await this.service.getProjectCosting(auth.tenantId, projectId, ownOnly(auth));
     return forViewer(auth, costing, redactCosting);
   }
 
@@ -96,6 +100,7 @@ export class CostingController {
       projectId,
       auth.userId,
       body,
+      auth.hasPermission('projects.manage'),
     );
   }
 
@@ -147,6 +152,7 @@ export class CostingController {
   }
 
   @RequirePermissions('costing.view')
+  @UseGuards(ProjectOpenGuard)
   @Post('change-orders/request')
   async requestChangeOrder(
     @CurrentAuth() auth: AuthContext,
@@ -174,6 +180,7 @@ export class CostingController {
 
   // Go exige projects.view para subir comprobantes. Se mantiene.
   @RequirePermissions('costing.view')
+  @UseGuards(ProjectOpenGuard)
   @Post('expense-receipts')
   @UseInterceptors(ExpenseReceiptUploadInterceptor)
   uploadExpenseReceipt(
@@ -224,6 +231,7 @@ export class CostingController {
       auth.tenantId,
       projectId,
       recId,
+      ownOnly(auth),
     );
     res.set({
       'Content-Type': file.contentType,

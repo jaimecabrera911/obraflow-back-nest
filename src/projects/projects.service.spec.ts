@@ -31,7 +31,7 @@ function fakeDb(route: (sql: string, params: unknown[]) => Rows) {
 
 function serviceWith(route: (sql: string, params: unknown[]) => Rows) {
   const { db, query } = fakeDb(route);
-  return { service: new ProjectsService(new ProjectsRepository(db)), query };
+  return { service: new ProjectsService(new ProjectsRepository(db), { notifyUsers: vi.fn() } as never), query };
 }
 
 async function captureError(promise: Promise<unknown>): Promise<ApiError> {
@@ -288,7 +288,7 @@ describe('ProjectsService.createDirectProject', () => {
          fn({ query }),
        ),
      } as unknown as DatabaseService;
-     const service = new ProjectsService(new ProjectsRepository(db));
+     const service = new ProjectsService(new ProjectsRepository(db), { notifyUsers: vi.fn() } as never);
  
      const err = await captureError(
        service.createDirectProject('t1', CreateDirectProjectBody.parse({ name: 'Obra norte', budgetId: 'b1' })),
@@ -351,7 +351,7 @@ describe('ProjectsService.createDirectProject', () => {
           fn({ query }),
       ),
     } as unknown as DatabaseService;
-    const service = new ProjectsService(new ProjectsRepository(db));
+    const service = new ProjectsService(new ProjectsRepository(db), { notifyUsers: vi.fn() } as never);
     const body = CreateDirectProjectBody.parse({
       name: 'Obra norte',
       code: ' ab-1 ',

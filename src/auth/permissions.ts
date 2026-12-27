@@ -275,3 +275,28 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
     ],
   },
 ];
+
+const MASTER_BUILDER: PermissionKey[] = [
+  'tenant.view',
+  'branches.view',
+  'projects.view',
+  'costing.view',
+  'schedule.view',
+  'schedule.progress',
+  'dailylogs.view',
+  'timeclock.clock',
+];
+
+/** Roles de obra que nacen con cada empresa. No son de sistema: la empresa puede editarlos o borrarlos. */
+export const FIELD_ROLES: readonly (SystemRole & { description: string })[] = [
+  {
+    name: 'Maestro de obra',
+    description: 'Registra avance, bitácora, gastos y horas en las obras asignadas',
+    permissions: MASTER_BUILDER,
+  },
+  {
+    name: 'Supervisor',
+    description: 'Supervisa las obras asignadas: aprueba horas y gestiona costos y bitácora',
+    permissions: [...MASTER_BUILDER, 'timeclock.approve', 'costing.manage', 'dailylogs.manage', 'members.view'],
+  },
+];

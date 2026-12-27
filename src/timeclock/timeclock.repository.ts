@@ -65,6 +65,14 @@ export class TimeclockRepository {
     );
   }
 
+  async isProjectCompleted(tenantId: string, projectId: string): Promise<boolean> {
+    const { rows } = await this.db.query(
+      "SELECT 1 FROM projects WHERE id = $1 AND tenant_id = $2 AND status = 'completed'",
+      [projectId, tenantId],
+    );
+    return rows.length > 0;
+  }
+
   async canWorkOn(tenantId: string, projectId: string, userId: string, viewAll: boolean): Promise<boolean> {
     const { rowCount } = await this.db.query(
       `SELECT 1 FROM projects p WHERE p.id = $2 AND p.tenant_id = $1

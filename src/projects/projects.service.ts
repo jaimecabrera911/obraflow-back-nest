@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { Injectable } from '@nestjs/common';
 import { ApiError, validationError } from '../common/http/api-error.js';
 import type { ValidationIssue } from '../common/http/api-error.js';
@@ -22,7 +23,10 @@ const PROJECT_CODE_REGEX = /^[A-Za-z0-9._-]+$/;
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly repo: ProjectsRepository) {}
+  constructor(
+    private readonly repo: ProjectsRepository,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   listProjects(tenantId: string, onlyUserId?: string): Promise<ProjectResponse[]> {
     return this.repo.listProjects(tenantId, onlyUserId);
@@ -33,8 +37,15 @@ export class ProjectsService {
   }
 
   async setTeam(tenantId: string, projectId: string, userIds: string[]) {
-    await this.getProject(tenantId, projectId); // 404 si la obra no es de este tenant
-    await this.repo.replaceTeam(tenantId, projectId, [...new Set(userIds)]);
+    const project = await this.getProject(tenantId, projectId); // 404 si la obra no es de este tenant
+    const added = await this.repo.replaceTeam(tenantId, projectId, [...new Set(userIds)]);
+    await this.notifications.notifyUsers(tenantId, added, {
+      type: 'project_assigned',
+      title: 'Nueva obra asignada',
+      body: `Te asignaron a la obra ${project.name}.`,
+      entityType: 'project',
+      entityId: projectId,
+    });
     return this.repo.listTeam(tenantId, projectId);
   }
 

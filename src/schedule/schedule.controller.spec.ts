@@ -42,7 +42,7 @@ describe('ScheduleController (HTTP)', () => {
       providers: [
         { provide: ScheduleService, useValue: service },
         // El ProjectScopeGuard consulta la asignación: aquí el usuario está asignado.
-        { provide: DatabaseService, useValue: { query: async () => ({ rowCount: 1 }) } },
+        { provide: DatabaseService, useValue: { query: async () => ({ rowCount: 1, rows: [{ status: 'active' }] }) } },
       ],
     }).compile();
     app = moduleRef.createNestApplication();

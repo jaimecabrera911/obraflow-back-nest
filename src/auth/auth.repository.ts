@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { isUniqueViolation, isoUtc } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
+import { seedFieldRoles } from './field-roles.js';
 import { SYSTEM_ROLES } from './permissions.js';
 import type {
   MailRecipient,
@@ -106,6 +107,8 @@ export class AuthRepository {
         }
         if (sysRole.name === 'owner') ownerRoleId = roleId;
       }
+
+      await seedFieldRoles((sql, params) => tx.query(sql, params), tenantId);
 
       let userId: string;
       try {

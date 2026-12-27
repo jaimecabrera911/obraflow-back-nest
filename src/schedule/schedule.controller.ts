@@ -9,6 +9,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ProjectOpenGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequireAnyPermissions, RequirePermissions } from '../security/decorators.js';
 import { ApiError } from '../common/http/api-error.js';
@@ -74,6 +75,7 @@ export class ScheduleController {
 
   /** Con solo schedule.progress (residente de obra) se puede reportar avance y nada más. */
   @RequireAnyPermissions('schedule.manage', 'schedule.progress')
+  @UseGuards(ProjectOpenGuard)
   @Patch(':taskId')
   update(
     @CurrentAuth() auth: AuthContext,

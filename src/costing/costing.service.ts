@@ -1,3 +1,4 @@
+import { projectClosedError } from '../projects/project-open.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { isUniqueViolation } from '../common/http/helpers.js';
 import { Injectable } from '@nestjs/common';
@@ -65,6 +66,8 @@ export class CostingService {
   async getProjectCosting(
     tenantId: string,
     projectId: string,
+    /** Sin costing.manage: el detalle solo trae los gastos propios (los totales siguen siendo de la obra). */
+    onlyExpensesBy?: string,
   ): Promise<ProjectCosting> {
     await this.assertProjectExists(tenantId, projectId);
 
@@ -136,7 +139,7 @@ export class CostingService {
     return {
       projectId,
       chapters: computed,
-      expenses,
+      expenses: onlyExpensesBy ? await this.repo.listExpenses(tenantId, projectId, onlyExpensesBy) : expenses,
       changeOrders,
       summary: { totalBudget, totalSpent, pendingSpent: round2(pendingSpent), remaining, utilizationPct },
     };
@@ -176,11 +179,14 @@ export class CostingService {
     projectId: string,
     userId: string,
     input: CreateExpenseInput,
+    allowClosed = true,
   ): Promise<Expense> {
     const requestId = input.clientRequestId ?? null;
     // Un reintento devuelve el gasto ya creado, aunque el estado de la obra haya cambiado desde entonces.
     const previous = requestId ? await this.previousExpense(tenantId, projectId, requestId) : null;
     if (previous) return previous;
+    // Después del reintento: un gasto ya creado se devuelve aunque la obra se haya entregado.
+    if (!allowClosed && (await this.repo.isProjectCompleted(tenantId, projectId))) throw projectClosedError();
     const normalized = await this.normalizeExpenseInput(
       tenantId,
       projectId,
@@ -278,7 +284,11 @@ export class CostingService {
     tenantId: string,
     projectId: string,
     receiptId: string,
+    onlyOwnedBy?: string,
   ): Promise<ExpenseReceiptFile> {
+    if (onlyOwnedBy && !(await this.repo.isOwnReceipt(tenantId, projectId, receiptId, onlyOwnedBy))) {
+      throw apiError(404, 'NOT_FOUND', 'Comprobante no encontrado');
+    }
     const file = await this.repo.findExpenseReceiptFile(
       tenantId,
       projectId,

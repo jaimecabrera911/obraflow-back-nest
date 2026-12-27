@@ -442,7 +442,7 @@ function inboxAndCloseoutPaths(): M {
       get: secured(
         tag,
         'Mis notificaciones',
-        'Las 100 más recientes; unread cuenta todas. Las reciben los miembros con budgets.margins.view. Tipos: proposal_opened, proposal_signed, proposal_changes_requested, change_order_signed, change_order_rejected, change_order_requested, expense_pending.',
+        'Las 100 más recientes; unread cuenta todas. Las reciben los miembros con budgets.margins.view. Tipos: proposal_opened, proposal_signed, proposal_changes_requested, change_order_signed, change_order_rejected, change_order_requested, expense_pending, project_assigned (a cada persona recién agregada al equipo).',
         [],
         null,
         {
