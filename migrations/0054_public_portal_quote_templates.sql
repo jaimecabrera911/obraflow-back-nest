@@ -48,6 +48,18 @@ CREATE TABLE IF NOT EXISTS budget_templates (
 );
 CREATE INDEX IF NOT EXISTS budget_templates_tenant_idx ON budget_templates (tenant_id, created_at DESC);
 
+-- Esquema heredado con tablas de permisos normalizadas (role_permissions.permission_id es NOT NULL).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'permissions') THEN
+    INSERT INTO permissions (id, module_id, key, description, is_active)
+    SELECT gen_random_uuid(), pm.id, 'schedule.progress', 'Reportar avance de las actividades del cronograma', true
+    FROM permission_modules pm
+    WHERE pm.slug = 'schedule'
+    ON CONFLICT (key) DO NOTHING;
+  END IF;
+END $$;
+
 -- El residente (rol de sistema member) puede reportar avance sin gestionar el cronograma.
 INSERT INTO role_permissions (role_id, permission_key)
 SELECT r.id, 'schedule.progress'
