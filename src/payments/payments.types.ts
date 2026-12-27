@@ -8,7 +8,6 @@ export interface PaymentsProjectRow {
   client_name: string;
   status: string;
   currency: string;
-  initial_budget: number;
   budget_id: string | null;
 }
 

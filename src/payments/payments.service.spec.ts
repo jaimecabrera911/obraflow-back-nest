@@ -16,7 +16,6 @@ const project: PaymentsProjectRow = {
   client_name: 'Ana',
   status: 'active',
   currency: 'COP',
-  initial_budget: 100000,
   budget_id: null,
 };
 

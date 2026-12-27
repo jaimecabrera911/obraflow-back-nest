@@ -26,10 +26,16 @@ export interface Expense {
   id: string;
   projectId: string;
   chapterId: string | null;
+  /** Partida del presupuesto vinculado (los ids de partida del presupuesto son texto). */
+  budgetItemId?: string;
   concept: string;
   category: string;
   registeredBy: string;
   amount: number;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  taxPercentage: number;
   receiptUrl: string;
   /** Ausente cuando no hay proveedor del directorio. */
   supplierId?: string;
@@ -93,10 +99,15 @@ export interface CreateChapterInput {
 
 export interface CreateExpenseInput {
   chapterId: string | null;
+  budgetItemId?: string | null;
   concept: string;
   category: string;
   registeredBy: string;
   amount: number;
+  quantity?: number;
+  unit?: string;
+  unitPrice?: number;
+  taxPercentage?: number;
   receiptUrl: string;
   supplierId?: string | null;
   vendor: string;

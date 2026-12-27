@@ -34,10 +34,15 @@ export const CreateChapterBody = z.object({
 
 export const ExpenseBody = z.object({
   chapterId: optionalText,
+  budgetItemId: optionalText,
   concept: text,
   category: text,
   registeredBy: text,
   amount,
+  quantity: amount,
+  unit: text,
+  unitPrice: amount,
+  taxPercentage: amount,
   receiptUrl: text,
   supplierId: optionalText,
   vendor: text,

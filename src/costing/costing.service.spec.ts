@@ -9,6 +9,8 @@ function makeService(overrides: Partial<Record<string, unknown>> = {}) {
   const repo = {
     projectExists: vi.fn().mockResolvedValue(true),
     chapterExists: vi.fn().mockResolvedValue(false),
+    findBudgetItemChapterName: vi.fn().mockResolvedValue(null),
+    findCostingChapterIdByName: vi.fn().mockResolvedValue(null),
     listChapters: vi.fn().mockResolvedValue([]),
     listExpenses: vi.fn().mockResolvedValue([]),
     listChangeOrders: vi.fn().mockResolvedValue([]),
@@ -54,6 +56,10 @@ function expense(partial: Partial<Expense>): Expense {
     category: 'material',
     registeredBy: 'Usuario',
     amount: 0,
+    quantity: 1,
+    unit: 'un',
+    unitPrice: 0,
+    taxPercentage: 0,
     receiptUrl: 'data:image/jpeg;base64,abc',
     vendor: 'Proveedor Local',
     date: '2026-12-10',
@@ -264,6 +270,55 @@ describe('CostingService', () => {
       'u1',
       expect.objectContaining({ chapterId: null }),
     );
+  });
+
+  it('links an expense to a budget item and resolves its costing chapter', async () => {
+    const { repo, service } = makeService({
+      chapterExists: vi.fn().mockResolvedValue(true),
+      findBudgetItemChapterName: vi.fn().mockResolvedValue('Demoliciones'),
+      findCostingChapterIdByName: vi.fn().mockResolvedValue('ch-budget'),
+      createExpense: vi
+        .fn()
+        .mockImplementation(async (_t, _p, _u, input) => expense({ ...input })),
+    });
+
+    await service.createExpense('t1', 'p1', 'u1', {
+      ...EXPENSE_INPUT,
+      chapterId: 'ch-otro',
+      budgetItemId: '  item-123  ',
+    });
+
+    expect(repo.findBudgetItemChapterName).toHaveBeenCalledWith(
+      't1',
+      'p1',
+      'item-123',
+    );
+    expect(repo.createExpense).toHaveBeenCalledWith(
+      't1',
+      'p1',
+      'u1',
+      expect.objectContaining({
+        budgetItemId: 'item-123',
+        chapterId: 'ch-budget',
+      }),
+    );
+  });
+
+  it('rejects an expense linked to a budget item outside the project budget', async () => {
+    const { repo, service } = makeService({
+      findBudgetItemChapterName: vi.fn().mockResolvedValue(null),
+    });
+
+    await expectApiError(
+      service.createExpense('t1', 'p1', 'u1', {
+        ...EXPENSE_INPUT,
+        budgetItemId: 'item-x',
+      }),
+      400,
+      'VALIDATION_ERROR',
+      'La partida seleccionada no pertenece al presupuesto del proyecto',
+    );
+    expect(repo.createExpense).not.toHaveBeenCalled();
   });
 
   it('updates valid expense', async () => {

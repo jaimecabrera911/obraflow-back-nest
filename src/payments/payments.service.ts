@@ -66,7 +66,6 @@ export class PaymentsService {
       const budget = project.budget_id ? budgets.get(project.budget_id) ?? null : null;
       const payments = paymentsByProject.get(project.id) ?? [];
       const calc = computeProjectPayments(
-        project,
         budget,
         payments.map((p) => ({
           id: p.id,
@@ -113,7 +112,6 @@ export class PaymentsService {
     const budget = project.budget_id ? await this.repo.findBudget(tenantId, project.budget_id) : null;
     const payments = await this.repo.listPayments(tenantId, projectId);
     const calc = computeProjectPayments(
-      project,
       budget,
       payments.map((p) => ({
         id: p.id,

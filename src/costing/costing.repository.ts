@@ -27,10 +27,15 @@ interface ExpenseRow {
   id: string;
   project_id: string;
   chapter_id: string | null;
+  budget_item_id: string | null;
   concept: string;
   category: string;
   registered_by: string;
   amount: number;
+  quantity: number;
+  unit: string;
+  unit_price: number;
+  tax_percentage: number;
   receipt_url: string;
   supplier_id: string | null;
   vendor: string;
@@ -54,7 +59,7 @@ interface ChangeOrderRow {
   created_at: string;
 }
 
-const EXPENSE_COLUMNS = `id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, supplier_id, vendor, expense_date, notes, created_at`;
+const EXPENSE_COLUMNS = `id, project_id, chapter_id, budget_item_id, concept, category, registered_by, amount, quantity, unit, unit_price, tax_percentage, receipt_url, supplier_id, vendor, expense_date, notes, created_at`;
 const CHANGE_ORDER_COLUMNS = `id, project_id, chapter_id, title, description, cost_amount, sale_amount, status, requested_by, approved_at, client_signature, created_at`;
 
 function toChapter(row: ChapterRow): CostingChapter {
@@ -77,10 +82,15 @@ function toExpense(row: ExpenseRow): Expense {
     id: row.id,
     projectId: row.project_id,
     chapterId: row.chapter_id,
+    ...(row.budget_item_id ? { budgetItemId: row.budget_item_id } : {}),
     concept: row.concept,
     category: row.category,
     registeredBy: row.registered_by,
     amount: row.amount,
+    quantity: row.quantity,
+    unit: row.unit,
+    unitPrice: row.unit_price,
+    taxPercentage: row.tax_percentage,
     receiptUrl: row.receipt_url,
     ...(row.supplier_id ? { supplierId: row.supplier_id } : {}),
     vendor: row.vendor,
@@ -137,6 +147,55 @@ export class CostingRepository {
       [chapterId, projectId, tenantId],
     );
     return rows[0].found;
+  }
+
+  /** Busca una partida del presupuesto vinculado al proyecto y devuelve el nombre de su capítulo. */
+  async findBudgetItemChapterName(
+    tenantId: string,
+    projectId: string,
+    budgetItemId: string,
+  ): Promise<string | null> {
+    const { rows } = await this.db.query<{ chapters: unknown }>(
+      `
+			SELECT b.chapters AS chapters
+			FROM projects p
+			JOIN budgets b ON b.id = p.budget_id AND b.tenant_id = p.tenant_id
+			WHERE p.id = $1 AND p.tenant_id = $2
+			LIMIT 1
+		`,
+      [projectId, tenantId],
+    );
+    const chapters = rows[0]?.chapters;
+    if (!Array.isArray(chapters)) return null;
+    for (const chapter of chapters) {
+      if (!chapter || typeof chapter !== 'object') continue;
+      const record = chapter as Record<string, unknown>;
+      const items = Array.isArray(record.items) ? record.items : [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        if ((item as Record<string, unknown>).id === budgetItemId) {
+          return typeof record.name === 'string' ? record.name : '';
+        }
+      }
+    }
+    return null;
+  }
+
+  async findCostingChapterIdByName(
+    tenantId: string,
+    projectId: string,
+    name: string,
+  ): Promise<string | null> {
+    const { rows } = await this.db.query<{ id: string }>(
+      `
+			SELECT id FROM project_costing_chapters
+			WHERE tenant_id = $1 AND project_id = $2 AND name = $3
+			ORDER BY order_index ASC, created_at ASC
+			LIMIT 1
+		`,
+      [tenantId, projectId, name],
+    );
+    return rows[0]?.id ?? null;
   }
 
   async listChapters(
@@ -222,9 +281,9 @@ export class CostingRepository {
   ): Promise<Expense> {
     const { rows } = await this.db.query<ExpenseRow>(
       `
-			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id)
+			INSERT INTO project_expenses (tenant_id, project_id, chapter_id, concept, category, registered_by, amount, receipt_url, vendor, expense_date, notes, created_by, supplier_id, budget_item_id, quantity, unit, unit_price, tax_percentage)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1))
+				(SELECT id FROM suppliers WHERE id = $13::uuid AND tenant_id = $1), $14, $15, $16, $17, $18)
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
       [
@@ -241,6 +300,11 @@ export class CostingRepository {
         input.notes,
         userId || null,
         input.supplierId || null,
+        input.budgetItemId || null,
+        input.quantity ?? 1,
+        input.unit ?? 'un',
+        input.unitPrice ?? 0,
+        input.taxPercentage ?? 0,
       ],
     );
     return toExpense(rows[0]);
@@ -257,7 +321,8 @@ export class CostingRepository {
 			UPDATE project_expenses
 			SET chapter_id = $4, concept = $5, category = $6, amount = $7,
 			    receipt_url = $8, vendor = $9, expense_date = $10, notes = $11,
-			    supplier_id = (SELECT id FROM suppliers WHERE id = $12::uuid AND tenant_id = $3)
+			    supplier_id = (SELECT id FROM suppliers WHERE id = $12::uuid AND tenant_id = $3),
+			    budget_item_id = $13, quantity = $14, unit = $15, unit_price = $16, tax_percentage = $17
 			WHERE id = $1 AND project_id = $2 AND tenant_id = $3
 			RETURNING ${EXPENSE_COLUMNS}
 		`,
@@ -274,6 +339,11 @@ export class CostingRepository {
         input.date,
         input.notes,
         input.supplierId || null,
+        input.budgetItemId || null,
+        input.quantity ?? 1,
+        input.unit ?? 'un',
+        input.unitPrice ?? 0,
+        input.taxPercentage ?? 0,
       ],
     );
     return rows[0] ? toExpense(rows[0]) : null;

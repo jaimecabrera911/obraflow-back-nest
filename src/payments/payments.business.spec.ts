@@ -49,11 +49,19 @@ const FIFO_AGREEMENTS = [
 
 describe('contractTotalFromBudget', () => {
   it('calcula el total de venta con IVA desde capítulos (no usa el costo directo)', () => {
-    expect(contractTotalFromBudget(budget(), 0)).toEqual({ total: 3570, hasBudget: true });
+    expect(contractTotalFromBudget(budget())).toEqual({ total: 3570, hasBudget: true });
   });
 
-  it('sin presupuesto usa initial_budget como estimado', () => {
-    expect(contractTotalFromBudget(null, 5000)).toEqual({ total: 5000, hasBudget: false });
+  it('sin propuesta aprobada el contrato es 0', () => {
+    expect(contractTotalFromBudget(null)).toEqual({ total: 0, hasBudget: false });
+    expect(contractTotalFromBudget(budget({ status: 'draft' }))).toEqual({
+      total: 0,
+      hasBudget: false,
+    });
+    expect(contractTotalFromBudget(budget({ status: 'sent' }))).toEqual({
+      total: 0,
+      hasBudget: false,
+    });
   });
 });
 
@@ -86,7 +94,6 @@ describe('resolveAgreements', () => {
 describe('computeProjectPayments', () => {
   it('imputa por FIFO al hito más antiguo, marca vencidos y calcula saldos', () => {
     const calc = computeProjectPayments(
-      { initial_budget: 0 },
       exemptBudget(FIFO_AGREEMENTS),
       [{ id: 'p1', amount: 35000, date: '2027-01-10' }],
       NOW,
@@ -109,7 +116,6 @@ describe('computeProjectPayments', () => {
 
   it('excluye abonos anulados y permite sobrepago como saldo a favor', () => {
     const voided = computeProjectPayments(
-      { initial_budget: 0 },
       exemptBudget(FIFO_AGREEMENTS),
       [{ id: 'p1', amount: 50000, date: '2027-01-10', voidedAt: '2027-01-11T00:00:00.000Z' }],
       new Date('2026-12-19T15:00:00.000Z'),
@@ -118,7 +124,6 @@ describe('computeProjectPayments', () => {
     expect(voided.milestones[0].status).toBe('pending');
 
     const overpaid = computeProjectPayments(
-      { initial_budget: 0 },
       exemptBudget(FIFO_AGREEMENTS),
       [{ id: 'p2', amount: 120000, date: '2027-01-10' }],
       NOW,
@@ -129,11 +134,13 @@ describe('computeProjectPayments', () => {
     expect(overpaid.milestones.every((m) => m.status === 'collected')).toBe(true);
   });
 
-  it('sin presupuesto usa initial_budget y acuerdos por defecto', () => {
-    const calc = computeProjectPayments({ initial_budget: 5000 }, null, [], NOW);
+  it('sin propuesta aprobada el contrato es 0 y usa acuerdos por defecto', () => {
+    const calc = computeProjectPayments(null, [], NOW);
     expect(calc.hasBudget).toBe(false);
     expect(calc.usedDefaults).toBe(true);
-    expect(calc.contractTotal).toBe(5000);
-    expect(calc.milestones.map((m) => m.expectedAmount)).toEqual([2000, 2000, 1000]);
+    expect(calc.contractTotal).toBe(0);
+    expect(calc.pendingBalance).toBe(0);
+    expect(calc.overdueAmount).toBe(0);
+    expect(calc.milestones.map((m) => m.expectedAmount)).toEqual([0, 0, 0]);
   });
 });

@@ -63,12 +63,13 @@ interface ResolvedAgreement {
   dueDate: string | null;
 }
 
-/** Total de venta del presupuesto (con AIU/IVA); sin presupuesto o vacío usa `initial_budget`. */
+/** Total de venta (con AIU/IVA) de la propuesta aprobada por el cliente; sin propuesta aprobada es 0. */
 export function contractTotalFromBudget(
   budget: PaymentsBudgetRow | null,
-  fallbackInitialBudget: number,
 ): { total: number; hasBudget: boolean } {
-  if (!budget) return { total: round2(Math.max(0, num(fallbackInitialBudget))), hasBudget: false };
+  if (!budget || (budget.status !== 'approved' && budget.status !== 'frozen')) {
+    return { total: 0, hasBudget: false };
+  }
 
   let directCost = 0;
   let saleSubtotal = 0;
@@ -100,8 +101,7 @@ export function contractTotalFromBudget(
     utilityPercentage: num(budget.utility_percentage),
     vatPercentage: num(budget.vat_percentage),
   });
-  if (totals.grandTotal > 0) return { total: totals.grandTotal, hasBudget: true };
-  return { total: round2(Math.max(0, num(fallbackInitialBudget))), hasBudget: true };
+  return { total: round2(totals.grandTotal), hasBudget: true };
 }
 
 function normalizeDueMode(raw: string): DueMode {
@@ -182,13 +182,12 @@ function buildMilestoneBases(agreements: ResolvedAgreement[], contractTotal: num
  * saldos, vencidos y saldo a favor.
  */
 export function computeProjectPayments(
-  project: { initial_budget: number },
   budget: PaymentsBudgetRow | null,
   payments: PaymentForCalc[],
   now: Date = new Date(),
 ): PaymentsCalcResult {
   const todayIso = getBogotaBaseDate(null, now);
-  const { total: contractTotal, hasBudget } = contractTotalFromBudget(budget, project.initial_budget);
+  const { total: contractTotal, hasBudget } = contractTotalFromBudget(budget);
   const { agreements, usedDefaults } = resolveAgreements(budget, now);
   const bases = buildMilestoneBases(agreements, contractTotal);
 

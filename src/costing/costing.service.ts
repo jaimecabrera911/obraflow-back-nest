@@ -355,18 +355,54 @@ export class CostingService {
       throw apiError(400, 'VALIDATION_ERROR', 'Categoría de gasto inválida');
     }
 
-    const chapterId = await this.resolveChapterId(
+    let chapterId = await this.resolveChapterId(
       tenantId,
       projectId,
       input.chapterId,
     );
 
+    const budgetItemId = input.budgetItemId?.trim() || null;
+    if (budgetItemId) {
+      const chapterName = await this.repo.findBudgetItemChapterName(
+        tenantId,
+        projectId,
+        budgetItemId,
+      );
+      if (chapterName === null) {
+        throw apiError(
+          400,
+          'VALIDATION_ERROR',
+          'La partida seleccionada no pertenece al presupuesto del proyecto',
+        );
+      }
+      if (chapterName !== '') {
+        const itemChapterId = await this.repo.findCostingChapterIdByName(
+          tenantId,
+          projectId,
+          chapterName,
+        );
+        if (itemChapterId) chapterId = itemChapterId;
+      }
+    }
+
+    const quantity = input.quantity && input.quantity > 0 ? input.quantity : 1;
+    const unit = input.unit?.trim() || 'un';
+    const unitPrice =
+      input.unitPrice && input.unitPrice > 0 ? input.unitPrice : input.amount;
+    const taxPercentage =
+      input.taxPercentage && input.taxPercentage > 0 ? input.taxPercentage : 0;
+
     return {
       chapterId,
+      budgetItemId,
       concept,
       category: input.category,
       registeredBy: registeredBy || 'Usuario',
       amount: input.amount,
+      quantity,
+      unit,
+      unitPrice,
+      taxPercentage,
       receiptUrl,
       supplierId: input.supplierId?.trim() || null,
       vendor: vendor || 'Proveedor Local',

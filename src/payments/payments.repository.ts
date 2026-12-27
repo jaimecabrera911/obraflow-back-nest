@@ -8,7 +8,7 @@ import type {
   PaymentsProjectRow,
 } from './payments.types.js';
 
-const PROJECT_COLS = `id, code, name, address, client_name, status, currency, initial_budget, budget_id`;
+const PROJECT_COLS = `id, code, name, address, client_name, status, currency, budget_id`;
 const BUDGET_COLS = `id, title, status, tax_scheme, admin_percentage, contingency_percentage, utility_percentage, vat_percentage, chapters, payment_agreements, signature`;
 const PAYMENT_COLS = `pp.id, pp.project_id, pp.amount, pp.method, to_char(pp.paid_on, 'YYYY-MM-DD') AS paid_on, pp.reference, pp.bank_id, b.name AS bank_name, pp.created_at, pp.voided_at, pp.void_reason, pp.updated_at`;
 
@@ -61,7 +61,7 @@ export class PaymentsRepository {
 
   async findBudget(tenantId: string, budgetId: string): Promise<PaymentsBudgetRow | null> {
     const { rows } = await this.db.query<PaymentsBudgetRow>(
-      `SELECT ${BUDGET_COLS} FROM budgets WHERE id = $1 AND tenant_id = $2`,
+      `SELECT ${BUDGET_COLS} FROM budgets WHERE id = $1 AND tenant_id = $2 AND status IN ('approved', 'frozen')`,
       [budgetId, tenantId],
     );
     return rows[0] ?? null;
@@ -71,7 +71,7 @@ export class PaymentsRepository {
     const unique = [...new Set(budgetIds.filter(Boolean))];
     if (unique.length === 0) return new Map();
     const { rows } = await this.db.query<PaymentsBudgetRow>(
-      `SELECT ${BUDGET_COLS} FROM budgets WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+      `SELECT ${BUDGET_COLS} FROM budgets WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND status IN ('approved', 'frozen')`,
       [tenantId, unique],
     );
     return new Map(rows.map((row) => [row.id, row]));
