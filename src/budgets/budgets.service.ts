@@ -53,7 +53,7 @@ export class BudgetsService {
         );
       throw err;
     }
-    await this.repo.ensureProjectForApprovedBudget(tenantId, budget);
+    await this.syncDeal(tenantId, budget);
     return budget;
   }
 
@@ -66,8 +66,17 @@ export class BudgetsService {
     await this.assertDealExists(input.dealId, tenantId);
     const budget = await this.repo.update(id, tenantId, input);
     if (!budget) throw await this.notUpdatable(id, tenantId);
-    await this.repo.ensureProjectForApprovedBudget(tenantId, budget);
+    await this.syncDeal(tenantId, budget);
     return budget;
+  }
+
+  /** Aprobado gana el trato y crea la obra; antes de eso, el trato queda al menos en presupuesto. */
+  private async syncDeal(tenantId: string, budget: Budget): Promise<void> {
+    if (budget.status === 'approved' || budget.status === 'frozen') {
+      await this.repo.ensureProjectForApprovedBudget(tenantId, budget);
+    } else if (budget.dealId) {
+      await this.repo.moveDealToBudgeting(tenantId, budget.dealId);
+    }
   }
 
   async delete(tenantId: string, id: string): Promise<void> {

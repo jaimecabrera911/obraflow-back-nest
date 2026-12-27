@@ -301,6 +301,7 @@ describe('ProjectsService.createDirectProject', () => {
  
    it('generates a P0000001-style consecutive code from the tenant sequence', async () => {
     const { service, query } = serviceWith((sql, params) => {
+      if (sql.includes('FROM budgets')) return [{ chapters: [], client_name: 'C', status: 'approved' }];
       if (sql.includes('tenant_project_sequences'))
         return [{ project_number: Number(params[0] === 't1' ? 1 : 1) }];
       if (sql.includes('INSERT INTO projects'))
@@ -328,7 +329,7 @@ describe('ProjectsService.createDirectProject', () => {
 
     const project = await service.createDirectProject(
       't1',
-      CreateDirectProjectBody.parse({ name: 'Obra norte' }),
+      CreateDirectProjectBody.parse({ name: 'Obra norte', budgetId: 'b1' }),
     );
 
     expect(project.code).toBe('P0000001');
@@ -338,9 +339,10 @@ describe('ProjectsService.createDirectProject', () => {
     );
   });
 
-  it('applies the Go defaults (code OBRA-*, status study, currency COP) and maps 23505 to 409', async () => {
+  it('applies the Go defaults (custom code, status approved, currency COP) and maps 23505 to 409', async () => {
     const uniqueViolation = Object.assign(new Error('dup'), { code: '23505' });
      const query = vi.fn(async (sql: string, _params?: unknown[]) => {
+       if (sql.includes('FROM budgets')) return { rows: [{ chapters: [], client_name: 'C', status: 'approved' }] };
        if (sql.includes('tenant_project_sequences')) return { rows: [{ project_number: 1 }] };
        throw uniqueViolation;
      });
@@ -355,17 +357,27 @@ describe('ProjectsService.createDirectProject', () => {
     const body = CreateDirectProjectBody.parse({
       name: 'Obra norte',
       code: ' ab-1 ',
+      budgetId: 'b1',
     });
 
     const err = await captureError(service.createDirectProject('t1', body));
 
     expect(err.getStatus()).toBe(409);
     expect(err.code).toBe('PROJECT_CODE_ALREADY_EXISTS');
-    const params = query.mock.calls[0]?.[1] as unknown[];
-    // Con código propio no se consume el consecutivo: la primera consulta es el INSERT.
+    const params = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO projects'))?.[1] as unknown[];
+    // Con código propio no se consume el consecutivo.
+    expect(query.mock.calls.some(([sql]) => sql.includes('tenant_project_sequences'))).toBe(false);
     expect(params[5]).toBe('AB-1');
-    expect(params[16]).toBe('study');
+    expect(params[16]).toBe('approved');
     expect(params[17]).toBe('COP');
+  });
+
+  it.each([undefined, '', '   '])('sin presupuesto (%j) no crea la obra', async (budgetId) => {
+    const { service, query } = serviceWith(() => []);
+    const err = await captureError(service.createDirectProject('t1', CreateDirectProjectBody.parse({ name: 'Obra norte', budgetId })));
+    expect([err.getStatus(), err.code]).toEqual([400, 'VALIDATION_ERROR']);
+    expect(err.details).toEqual([expect.objectContaining({ path: 'budgetId' })]);
+    expect(query).not.toHaveBeenCalled();
   });
 });
 

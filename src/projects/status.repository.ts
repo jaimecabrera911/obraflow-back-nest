@@ -22,7 +22,8 @@ export async function insertStatusHistory(
   tx: DbTx,
   tenantId: string,
   projectId: string,
-  change: { from: string; to: ProjectStatus; note: string; userId: string },
+  /** `userId` null: el cambio lo originó la firma del cliente. */
+  change: { from: string; to: ProjectStatus; note: string; userId: string | null },
 ): Promise<void> {
   await tx.query(
     `INSERT INTO project_status_history (tenant_id, project_id, from_status, to_status, note, user_id)

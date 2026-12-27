@@ -313,8 +313,8 @@ export class ProjectsRepository {
         ).rows[0];
         code = `P${String(sequence.project_number).padStart(7, '0')}`;
       }
-      // Nace aprobada si viene de un presupuesto firmado; a mano, en estudio. Lo que envíe el cliente no cuenta.
-      const status: ProjectStatus = input.budgetId ? 'approved' : 'study';
+      // Nace aprobada porque viene de un presupuesto firmado. Lo que envíe el cliente no cuenta.
+      const status: ProjectStatus = 'approved';
       const currency =
         input.currency && input.currency.trim() !== ''
           ? input.currency.trim().toUpperCase()

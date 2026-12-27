@@ -1,5 +1,7 @@
 import type { DbTx } from '../database/transaction.js';
 import { randomUUID } from 'node:crypto';
+import { insertStatusHistory } from '../projects/status.repository.js';
+import { DEAL_STAGES } from '../crm/deals/deals.types.js';
 import { Injectable } from '@nestjs/common';
 import { escapeLike, isoUtc } from '../common/http/helpers.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -160,6 +162,16 @@ function seedChapters(raw: unknown[]): SeedChapter[] {
 const unitCostOf = (item: SeedItem): number =>
   item.unitCost === 0 ? item.unitCostSnake : item.unitCost;
 
+const BEFORE_BUDGETING = DEAL_STAGES.slice(0, DEAL_STAGES.indexOf('budgeting'));
+
+interface DealForProject {
+  project_id: string | null;
+  branch_id: string | null;
+  client_id: string | null;
+  address: string | null;
+  city: string | null;
+}
+
 @Injectable()
 export class BudgetsRepository {
   constructor(private readonly db: DatabaseService) {}
@@ -173,6 +185,15 @@ export class BudgetsRepository {
       [dealId, tenantId],
     );
     return rows[0]?.exists === true;
+  }
+
+  /** Solo avanza: desde etapas anteriores a presupuesto. Ganados, perdidos y posteriores no se tocan. */
+  async moveDealToBudgeting(tenantId: string, dealId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE crm_deals SET stage = 'budgeting', lost_reason = NULL, updated_at = now()
+       WHERE id = $1 AND tenant_id = $2 AND stage = ANY($3::text[])`,
+      [dealId, tenantId, BEFORE_BUDGETING],
+    );
   }
 
   async list(tenantId: string, query: BudgetListQuery): Promise<Budget[]> {
@@ -431,37 +452,101 @@ export class BudgetsRepository {
         totalDirectCost += item.quantity * unitCostOf(item);
 
     await this.db.transaction(async (tx) => {
-      const client = budget.dealId
+      // Bloquea el trato: dos aprobaciones simultáneas no crean dos obras.
+      const deal = budget.dealId
         ? (
-            await tx.query<{ id: string; branch_id: string | null; address: string | null; city: string | null }>(
-              `SELECT c.id, d.branch_id, c.address, c.city FROM crm_deals d
-               JOIN crm_clients c ON c.id = d.client_id AND c.tenant_id = d.tenant_id
-               WHERE d.id = $1 AND d.tenant_id = $2`,
+            await tx.query<DealForProject>(
+              `SELECT d.project_id, d.branch_id, c.id AS client_id, c.address, c.city FROM crm_deals d
+               LEFT JOIN crm_clients c ON c.id = d.client_id AND c.tenant_id = d.tenant_id
+               WHERE d.id = $1 AND d.tenant_id = $2 FOR UPDATE OF d`,
               [budget.dealId, tenantId],
             )
           ).rows[0]
         : undefined;
-      const address = [client?.address, client?.city].filter(Boolean).join(', ').trim();
-      const code = await this.nextProjectCode(tx, tenantId);
-      const project = await tx.query<{ id: string }>(
-        `
-		INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget, client_id, branch_id)
-		VALUES ($1, $2, $3, $4, $5, $6, 'approved', 'COP', $7, $8, $9)
-		RETURNING id`,
-        [
-          tenantId,
-          budget.id,
-          code,
-          budget.title,
-          address || 'Dirección por confirmar',
-          budget.clientName,
-          Math.trunc(totalDirectCost),
-          client?.id ?? null,
-          client?.branch_id ?? null,
-        ],
-      );
-      const projectId = project.rows[0].id;
+      const dealId = deal ? budget.dealId : null;
+      // La aprobación del cliente gana el trato, aunque estuviera perdido. Igual que el cambio manual de etapa.
+      if (dealId) {
+        await tx.query(
+          `UPDATE crm_deals SET stage = 'won', lost_reason = NULL, updated_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND stage <> 'won'`,
+          [dealId, tenantId],
+        );
+      }
 
+      const existing = dealId
+        ? (
+            await tx.query<{ id: string; budget_id: string | null; status: string }>(
+              `SELECT id, budget_id, status FROM projects
+               WHERE tenant_id = $1 AND (deal_id = $2 OR id = $3::uuid)
+               ORDER BY (id = $3::uuid) DESC NULLS LAST, created_at LIMIT 1 FOR UPDATE`,
+              [tenantId, dealId, deal?.project_id ?? null],
+            )
+          ).rows[0]
+        : undefined;
+      // La obra del trato ya tiene su presupuesto: no se toca ni se crea otra.
+      if (existing?.budget_id) return;
+
+      const initialBudget = Math.trunc(totalDirectCost);
+      let projectId: string;
+      let needsChapters = true;
+      if (existing) {
+        projectId = existing.id;
+        const status = existing.status === 'study' ? 'approved' : existing.status;
+        await tx.query(
+          `UPDATE projects SET budget_id = $3, deal_id = COALESCE(deal_id, $4), initial_budget = $5, status = $6,
+             client_id = COALESCE(client_id, $7), branch_id = COALESCE(branch_id, $8), updated_at = now()
+           WHERE id = $1 AND tenant_id = $2`,
+          [projectId, tenantId, budget.id, dealId, initialBudget, status, deal?.client_id ?? null, deal?.branch_id ?? null],
+        );
+        if (status !== existing.status) {
+          await insertStatusHistory(tx, tenantId, projectId, {
+            from: existing.status,
+            to: 'approved',
+            note: 'Presupuesto aprobado por el cliente',
+            userId: null,
+          });
+        }
+        const seeded = await tx.query('SELECT 1 FROM project_costing_chapters WHERE project_id = $1 AND tenant_id = $2 LIMIT 1', [
+          projectId,
+          tenantId,
+        ]);
+        needsChapters = !seeded.rows.length;
+      } else {
+        const address = [deal?.address, deal?.city].filter(Boolean).join(', ').trim();
+        const code = await this.nextProjectCode(tx, tenantId);
+        const created = await tx.query<{ id: string }>(
+          `
+		INSERT INTO projects (tenant_id, budget_id, code, name, address, client_name, status, currency, initial_budget, client_id, branch_id, deal_id)
+		VALUES ($1, $2, $3, $4, $5, $6, 'approved', 'COP', $7, $8, $9, $10)
+		RETURNING id`,
+          [
+            tenantId,
+            budget.id,
+            code,
+            budget.title,
+            address || 'Dirección por confirmar',
+            budget.clientName,
+            initialBudget,
+            deal?.client_id ?? null,
+            deal?.branch_id ?? null,
+            dealId,
+          ],
+        );
+        projectId = created.rows[0].id;
+      }
+
+      if (dealId) {
+        await tx.query(
+          'UPDATE crm_deals SET project_id = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3 AND project_id IS NULL',
+          [projectId, dealId, tenantId],
+        );
+        await tx.query(
+          'UPDATE design_projects SET project_id = $1, updated_at = now() WHERE tenant_id = $2 AND deal_id = $3 AND project_id IS NULL',
+          [projectId, tenantId, dealId],
+        );
+      }
+
+      if (!needsChapters) return;
       for (const [idx, chapter] of chapters.entries()) {
         let orderIdx = chapter.orderIndex;
         if (orderIdx === 0) orderIdx = chapter.orderSnake;

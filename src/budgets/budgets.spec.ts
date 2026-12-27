@@ -233,7 +233,8 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
     expect(out.dealId).toBe(DEAL_ID);
     expect(out.status).toBe('draft');
     expect(out.taxScheme).toBe('aiu');
-    expect(query).toHaveBeenCalledTimes(1); // solo el trato: un borrador no crea obra
+    expect(query).toHaveBeenCalledTimes(2); // valida el trato y lo pasa a presupuesto
+    expect(query.mock.calls[1][0]).toContain("stage = 'budgeting'");
     expect(txQuery).toHaveBeenCalledTimes(2);
     expect(txQuery.mock.calls[1][0]).toContain('INSERT INTO budgets');
     expect(txQuery.mock.calls[1][1]).toContain('PRE000001');
@@ -320,6 +321,7 @@ describe('budgets: CRUD (portado de budgets_test.go)', () => {
       0,
       null, // client_id
       null, // branch_id
+      null, // deal_id (el trato no se encontró)
     ]);
   });
 
@@ -431,6 +433,108 @@ describe('budgets: obra al aprobar (cálculo de costos de EnsureProjectForApprov
       chapters: [],
     } as never);
     expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('budgets: obra del trato al aprobar', () => {
+  const budget = {
+    id: BUDGET_ID,
+    dealId: DEAL_ID,
+    clientName: 'Mariana',
+    title: 'Obra',
+    chapters: [{ name: 'Base', items: [{ quantity: 2, unitCostInternal: 50 }] }],
+    status: 'approved',
+  } as never;
+
+  async function approve(existing: Record<string, unknown> | null, hasChapters = false) {
+    const { db, query, txQuery } = fakeDb();
+    query.mockResolvedValue(rows([{ exists: false }]));
+    txQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM crm_deals')) return rows([{ project_id: existing?.id ?? null, branch_id: 'br', client_id: 'cl' }]);
+      if (sql.includes('FROM projects')) return rows(existing ? [existing] : []);
+      if (sql.includes('tenant_project_sequences')) return rows([{ project_number: 1 }]);
+      if (sql.includes('INSERT INTO projects')) return rows([{ id: 'nueva' }]);
+      if (sql.includes('SELECT 1 FROM project_costing_chapters')) return rows(hasChapters ? [{}] : []);
+      return rows([]);
+    });
+    await new BudgetsRepository(db).ensureProjectForApprovedBudget(TENANT, budget);
+    const call = (part: string) => txQuery.mock.calls.find(([sql]) => String(sql).includes(part))?.[1] as unknown[] | undefined;
+    return { call };
+  }
+
+  it.each([
+    ['sin obra', null],
+    ['con obra sin presupuesto', { id: 'vieja', budget_id: null, status: 'study' }],
+    ['con obra de otro presupuesto', { id: 'vieja', budget_id: 'otro', status: 'active' }],
+  ])('gana el trato %s', async (_case, existing) => {
+    const { call } = await approve(existing);
+    expect(call("stage = 'won'")).toEqual([DEAL_ID, TENANT]);
+  });
+
+  it('sin obra previa: la crea con el trato y le enlaza trato y diseños', async () => {
+    const { call } = await approve(null);
+    expect(call('INSERT INTO projects')?.at(-1)).toBe(DEAL_ID);
+    expect(call('SET project_id')).toEqual(['nueva', DEAL_ID, TENANT]);
+    expect(call('UPDATE design_projects')).toEqual(['nueva', TENANT, DEAL_ID]);
+  });
+
+  it('obra heredada en estudio sin presupuesto: se completa sin crear otra', async () => {
+    const { call } = await approve({ id: 'vieja', budget_id: null, status: 'study' });
+    expect(call('INSERT INTO projects')).toBeUndefined();
+    expect(call('UPDATE projects')).toEqual(['vieja', TENANT, BUDGET_ID, DEAL_ID, 100, 'approved', 'cl', 'br']);
+    expect(call('INSERT INTO project_status_history')).toEqual([TENANT, 'vieja', 'study', 'approved', expect.any(String), null]);
+    expect(call('INSERT INTO project_costing_chapters')).toBeDefined();
+    expect(call('UPDATE design_projects')).toEqual(['vieja', TENANT, DEAL_ID]);
+  });
+
+  it('obra heredada en otro estado y con capítulos: conserva ambos', async () => {
+    const { call } = await approve({ id: 'vieja', budget_id: null, status: 'active' }, true);
+    expect(call('UPDATE projects')?.[5]).toBe('active');
+    expect(call('INSERT INTO project_status_history')).toBeUndefined();
+    expect(call('INSERT INTO project_costing_chapters')).toBeUndefined();
+  });
+
+  it('la obra del trato ya tiene otro presupuesto: no hace nada', async () => {
+    const { call } = await approve({ id: 'vieja', budget_id: 'otro', status: 'active' });
+    for (const write of ['INSERT INTO projects', 'UPDATE projects', 'SET project_id', 'UPDATE design_projects']) {
+      expect(call(write)).toBeUndefined();
+    }
+  });
+});
+
+describe('budgets: el trato pasa a presupuesto', () => {
+  const run = async (action: 'create' | 'update', status: string, dealId: string | null) => {
+    const budget = { id: BUDGET_ID, status, dealId };
+    const repo = {
+      dealExistsForTenant: vi.fn().mockResolvedValue(true),
+      create: vi.fn().mockResolvedValue(budget),
+      update: vi.fn().mockResolvedValue(budget),
+      ensureProjectForApprovedBudget: vi.fn(),
+      moveDealToBudgeting: vi.fn(),
+    };
+    const service = new BudgetsService(repo as unknown as BudgetsRepository);
+    const input = { dealId, status: 'draft' } as never;
+    await (action === 'create' ? service.create(TENANT, 'u1', input) : service.update(TENANT, BUDGET_ID, input));
+    return repo;
+  };
+
+  it.each(['create', 'update'] as const)('%s sin aprobar avanza el trato', async (action) => {
+    for (const status of ['draft', 'sent']) {
+      const repo = await run(action, status, DEAL_ID);
+      expect(repo.moveDealToBudgeting).toHaveBeenCalledWith(TENANT, DEAL_ID);
+    }
+  });
+
+  it('aprobado o sin trato no pasa a presupuesto', async () => {
+    expect((await run('create', 'approved', DEAL_ID)).moveDealToBudgeting).not.toHaveBeenCalled();
+    expect((await run('update', 'draft', null)).moveDealToBudgeting).not.toHaveBeenCalled();
+  });
+
+  it('solo avanza desde prospección y visita', async () => {
+    const { db, query } = fakeDb();
+    query.mockResolvedValue(rows([]));
+    await new BudgetsRepository(db).moveDealToBudgeting(TENANT, DEAL_ID);
+    expect(query.mock.calls[0][1]).toEqual([DEAL_ID, TENANT, ['prospecting', 'site_visit']]);
   });
 });
 

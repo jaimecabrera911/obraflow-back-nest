@@ -72,7 +72,16 @@ export class ProjectsService {
       ]);
     }
 
-    const budgetId = body.budgetId?.trim() ? body.budgetId.trim() : null;
+    // La obra solo nace de la aprobación del cliente, sin excepciones por rol.
+    const budgetId = body.budgetId?.trim() ?? '';
+    if (budgetId === '') {
+      throw validationError('Datos inválidos', [
+        {
+          path: 'budgetId',
+          message: 'La obra solo se puede crear a partir de un presupuesto aprobado por el cliente',
+        },
+      ]);
+    }
     const dealId = body.dealId?.trim() ? body.dealId.trim() : null;
     const assignedUserId = body.assignedUserId?.trim()
       ? body.assignedUserId.trim()
