@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { cleanCommentHtml, hasVisibleText, MAX_COMMENT_HTML } from '../comments/comments.logic.js';
 import { parseUuid } from '../common/http/helpers.js';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import { InternalApprovalBody } from '../portal/portal.schemas.js';
@@ -12,7 +13,17 @@ import { canViewMargins } from '../security/margin-redaction.js';
 import { type Closeout, CloseoutService } from './closeout.service.js';
 
 export const CloseoutBody = InternalApprovalBody.extend({
-  deliveryNotes: z.string().trim().max(5000).default(''),
+  // Texto plano o HTML del editor enriquecido; el HTML se limpia con las mismas reglas de los comentarios.
+  deliveryNotes: z
+    .string()
+    .trim()
+    .max(MAX_COMMENT_HTML, 'El acta es demasiado larga')
+    .transform((notes) => {
+      if (!notes.startsWith('<')) return notes;
+      const html = cleanCommentHtml(notes);
+      return hasVisibleText(html) ? html : '';
+    })
+    .default(''),
   warrantyMonths: z.number().int().min(0).max(120),
 });
 
@@ -33,7 +44,10 @@ export class CloseoutController {
   @RequirePermissions('projects.view')
   @Get()
   async get(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
-    return view(auth, await this.service.get(auth.tenantId, parseUuid(id, PROJECT_ID_MESSAGE)));
+    const projectId = parseUuid(id, PROJECT_ID_MESSAGE);
+    const closeout = await this.service.get(auth.tenantId, projectId);
+    const checklist = await this.service.checklist(auth.tenantId, projectId, canViewMargins(auth));
+    return { ...view(auth, closeout), checklist };
   }
 
   @RequirePermissions('projects.manage')

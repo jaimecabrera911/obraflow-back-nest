@@ -133,6 +133,7 @@ const exCloseout: M = {
     signerName: 'Mariana Silva',
     settlement: { contractTotal: 357, paidTotal: 357, pendingTotal: 0 },
   },
+  checklist: { progressPercent: 100, openTimeEntries: 0, pendingChangeOrders: 0, pendingExpenses: 0, pendingBalance: 0 },
 };
 
 const expenseProps: M = {
@@ -600,18 +601,18 @@ function inboxAndCloseoutPaths(): M {
       post: secured(tag, 'Marca todas como leídas', 'Solo las propias.', [], null, { '204': resp('Leídas', null) }),
     },
     '/crm/projects/{id}/closeout': {
-      get: secured('Cierre de obra', 'Acta de entrega', 'projects.view. Sin cierre: { closeout: null }. Sin márgenes la liquidación va en 0.', project, null, {
+      get: secured('Cierre de obra', 'Acta de entrega', 'projects.view. Sin cierre: closeout = null. Sin márgenes la liquidación va en 0 y checklist.pendingBalance en null. checklist.progressPercent es null si el cronograma no tiene tareas.', project, null, {
         '200': resp('Cierre', exCloseout),
         '404': notFound('Proyecto no encontrado'),
       }),
       post: secured(
         'Cierre de obra',
         'Entrega y cierra la obra',
-        'projects.manage. Exige estado review (si no, INVALID_TRANSITION). La obra queda completed. Responde 409 CLOSEOUT_PENDING (órdenes draft o pending_signature, o gastos pending) o ALREADY_CLOSED.',
+        'projects.manage. Exige estado review (si no, INVALID_TRANSITION). La obra queda completed. Responde 409 CLOSEOUT_PENDING (avance menor a 100, turnos sin salida, órdenes draft o pending_signature, o gastos pending; el mensaje nombra cada bloqueo; el saldo no bloquea) o ALREADY_CLOSED.',
         project,
         body(
           {
-            deliveryNotes: strProp('Notas (máximo 5000)', 'Entrega sin observaciones'),
+            deliveryNotes: strProp('Texto o HTML del editor (máximo 10000)', 'Entrega sin observaciones'),
             warrantyMonths: { type: 'integer', minimum: 0, maximum: 120, example: 12 },
             ...signatureProps,
             clientSignature: strProp('Data URI, máximo 500000', SIGNATURE),

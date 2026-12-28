@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FileStore } from '../storage/file-store.service.js';
 import { sniffLogoMime } from '../tenants/tenant-profile.schemas.js';
-import { assertCanRegister } from '../projects/project-open.js';
+import { assertCanRegister, assertNotLiquidated } from '../projects/project-open.js';
 import { ApiError } from '../common/http/api-error.js';
 import type { AuthContext } from '../security/auth-context.js';
 import { csvCell, gpsFlags, MAX_PHOTO_BYTES, photoExt, photoMime, resolveMarkTime, workedHours } from './timeclock.logic.js';
@@ -109,9 +109,11 @@ export class TimeclockService {
       await this.repo.closeExpired(auth.tenantId);
       throw new ApiError(409, 'CONFLICT', 'No tienes un turno abierto');
     }
+    if (res === 'liquidated') assertNotLiquidated(res);
     if (res === 'before_start') throw new ApiError(409, 'CONFLICT', 'La salida no puede ser anterior a la entrada');
-    await this.savePhoto(auth, res.id, 'out', m.photoBase64);
-    return toEntry((await this.repo.findOne(auth.tenantId, res.id))!, false);
+    const { id } = res as { id: string };
+    await this.savePhoto(auth, id, 'out', m.photoBase64);
+    return toEntry((await this.repo.findOne(auth.tenantId, id))!, false);
   }
 
   async open(auth: AuthContext) {
@@ -156,6 +158,7 @@ export class TimeclockService {
     p: { clockInAt?: Date; clockOutAt?: Date; breakMinutes?: number; note?: string },
   ) {
     const row = await this.loadScoped(auth, id);
+    assertNotLiquidated(await this.repo.findProjectStatus(auth.tenantId, row.project_id));
     if (!row.clock_out_at) throw new ApiError(409, 'CONFLICT', 'El turno sigue abierto');
     if (!(await this.repo.adjust(auth.tenantId, id, auth.userId, p)))
       throw new ApiError(400, 'VALIDATION_ERROR', 'La salida debe ser posterior a la entrada');
@@ -164,6 +167,7 @@ export class TimeclockService {
 
   async approve(auth: AuthContext, id: string) {
     const row = await this.loadScoped(auth, id);
+    assertNotLiquidated(await this.repo.findProjectStatus(auth.tenantId, row.project_id));
     if (!row.clock_out_at) throw new ApiError(409, 'CONFLICT', 'El turno sigue abierto');
     await this.repo.approve(auth.tenantId, id, auth.userId);
     return toEntry((await this.repo.findOne(auth.tenantId, id))!, auth.hasPermission('timeclock.costs.view'));

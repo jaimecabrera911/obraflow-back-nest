@@ -18,6 +18,36 @@ export function assertCanRegister(status: string | null | undefined, activity: A
   if (status && !canRegister(status, activity, isManager)) throw projectClosedError(status, activity);
 }
 
+/** Una obra liquidada es inmutable: ni siquiera el propietario crea, edita, elimina ni aprueba registros. */
+export function assertNotLiquidated(status: string | null | undefined): void {
+  if (status !== 'liquidated') return;
+  throw new ApiError(
+    409,
+    'PROJECT_CLOSED',
+    `La obra está en estado "${statusLabel(status)}"; sus gastos, abonos, horas, bitácora y órdenes de cambio ya no se pueden crear, editar, eliminar ni aprobar.`,
+  );
+}
+
+@Injectable()
+export class NotLiquidatedGuard implements CanActivate {
+  constructor(private readonly db: DatabaseService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<AppRequest>();
+    const auth = request.auth;
+    const params = request.params as Record<string, string | undefined>;
+    const projectId = params.id ?? params.projectId;
+    if (!auth || !projectId || !UUID.test(projectId)) return true;
+
+    const { rows } = await this.db.query<{ status: string }>(
+      'SELECT status FROM projects WHERE id = $1 AND tenant_id = $2',
+      [projectId, auth.tenantId],
+    );
+    assertNotLiquidated(rows[0]?.status);
+    return true;
+  }
+}
+
 function createGuard(activity: Activity, applies: (body: unknown) => boolean): Type<CanActivate> {
   @Injectable()
   class ProjectActivityGuard implements CanActivate {

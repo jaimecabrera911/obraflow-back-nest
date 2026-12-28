@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import { UuidParamPipe } from '../designs/designs.dto.js';
+import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { AuthContext } from '../security/auth-context.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import { StatementBody, type StatementBodyInput } from './documents.schemas.js';
@@ -34,6 +35,30 @@ export class DocumentsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
     return send(res, await this.service.proposal(auth.tenantId, id));
+  }
+
+  // Mismas reglas de visibilidad que GET /crm/projects/:id/closeout. Sin costos ni saldos (RN-001).
+  @RequirePermissions('projects.view')
+  @UseGuards(ProjectScopeGuard)
+  @Get('projects/:id/closeout.pdf')
+  async closeoutCertificate(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ID('del proyecto')) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    return send(res, await this.service.closeoutCertificate(auth.tenantId, id));
+  }
+
+  @RequirePermissions('projects.view')
+  @UseGuards(ProjectScopeGuard)
+  @Get('projects/:id/delivery-acts/:actId.pdf')
+  async deliveryAct(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ID('del proyecto')) id: string,
+    @Param('actId', ID('del acta')) actId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    return send(res, await this.service.deliveryAct(auth.tenantId, id, actId));
   }
 
   @RequirePermissions('projects.view')

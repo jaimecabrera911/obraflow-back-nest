@@ -1,0 +1,27 @@
+<%- include('layout/start', { title, company, kind, issuedAt }) %>
+<h1 class="title"><%= projectName %></h1>
+<p class="subtitle">Constancia de entrega y recibo de la obra</p>
+
+<div class="info-grid">
+  <div><div class="k">Cliente</div><div class="v"><%= clientName %></div></div>
+  <div><div class="k">Código de obra</div><div class="v"><%= projectCode %></div></div>
+  <div><div class="k">Dirección</div><div class="v"><%= address %></div></div>
+  <div><div class="k">Fecha de entrega</div><div class="v"><%= deliveredAt %></div></div>
+  <div><div class="k">Garantía</div><div class="v"><%= warrantyTerm %></div></div>
+  <div><div class="k">Garantía vigente hasta</div><div class="v"><%= warrantyUntil %></div></div>
+</div>
+
+<h2 class="section">Observaciones de la entrega</h2>
+<% if (deliveryHtml) { %>
+<div><%- deliveryHtml %></div>
+<% } else { %>
+<p style="white-space:pre-wrap"><%= deliveryNotes %></p>
+<% } %>
+
+<div class="seal">
+  <div class="t">RECIBIDO A SATISFACCIÓN</div>
+  <div class="row">Firmante: <strong><%= signerName %></strong></div>
+  <div class="row">Identificación: <strong><%= signerId %></strong></div>
+  <% if (signature) { %><img src="<%= signature %>" alt="Firma de quien recibe" /><% } %>
+</div>
+<%- include('layout/end', { company }) %>

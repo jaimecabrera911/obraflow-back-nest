@@ -15,7 +15,7 @@ import {
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { AuthContext } from '../security/auth-context.js';
-import { DailyLogOpenGuard } from '../projects/project-open.js';
+import { DailyLogOpenGuard, NotLiquidatedGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import { DailyLogPhotoInterceptor } from './dailylogs.photo-upload.interceptor.js';
@@ -70,6 +70,7 @@ export class DailyLogsController {
   }
 
   @RequirePermissions('dailylogs.view')
+  @UseGuards(NotLiquidatedGuard)
   @Put(':logId')
   update(
     @CurrentAuth() auth: AuthContext,
@@ -81,6 +82,7 @@ export class DailyLogsController {
   }
 
   @RequirePermissions('dailylogs.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Delete(':logId')
   @HttpCode(204)
   async delete(

@@ -24,6 +24,9 @@ export interface DailyLogResponse {
   authorRole: string;
   photos: PhotoResponse[];
   createdAt: string;
+  /** Entrada generada por un acta de entrega; no se edita ni se borra. */
+  deliveryActId: string | null;
+  deliveryActNumber: string | null;
 }
 
 export interface PhotoFile {
@@ -60,4 +63,6 @@ export interface DailyLogRow {
   author_name: string;
   author_role: string;
   created_at: string;
+  delivery_act_id: string | null;
+  delivery_act_number: string | null;
 }

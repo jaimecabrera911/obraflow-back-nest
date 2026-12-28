@@ -386,3 +386,18 @@ describe('validación de fotos (handler Go)', () => {
     ]);
   });
 });
+
+describe('Entrada generada por un acta de entrega', () => {
+  it('no se edita, ni se borra, ni admite fotos (409)', async () => {
+    const repo = { isActEntry: vi.fn(async () => true), logExists: vi.fn(async () => true), update: vi.fn(), delete: vi.fn(), createPhoto: vi.fn() };
+    const service = new DailyLogsService(repo as never);
+    const body = { date: '2026-12-20', weather: 'sunny', officialsCount: 0, helpersCount: 0, downtimeHours: 0, downtimeReason: '', notes: 'x', visibleToClient: true, authorName: '', authorRole: '' };
+    const locked = { status: 409, code: 'DAILY_LOG_LOCKED' };
+    await expect(service.update('t1', 'p1', 'l1', body)).rejects.toMatchObject(locked);
+    await expect(service.delete('t1', 'p1', 'l1')).rejects.toMatchObject(locked);
+    await expect(service.uploadPhoto('t1', 'p1', 'l1', 'image/png', '', Buffer.from('x'))).rejects.toMatchObject(locked);
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(repo.delete).not.toHaveBeenCalled();
+    expect(repo.createPhoto).not.toHaveBeenCalled();
+  });
+});

@@ -18,7 +18,7 @@ import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { Response } from 'express';
 import { parseUuid } from '../common/http/helpers.js';
 import { validationError } from '../common/http/api-error.js';
-import { ChangeRequestOpenGuard, ExpenseOpenGuard } from '../projects/project-open.js';
+import { ChangeRequestOpenGuard, ExpenseOpenGuard, NotLiquidatedGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import type { AuthContext } from '../security/auth-context.js';
@@ -130,6 +130,7 @@ export class CostingController {
   }
 
   @RequirePermissions('costing.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Delete('expenses/:expenseId')
   @HttpCode(204)
   async deleteExpense(
@@ -192,6 +193,7 @@ export class CostingController {
   }
 
   @RequirePermissions('costing.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Put('change-orders/:changeOrderId/quote')
   async quoteChangeOrder(
     @CurrentAuth() auth: AuthContext,
@@ -277,6 +279,7 @@ export class CostingController {
   }
 
   @RequirePermissions('costing.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Post('change-orders')
   async createChangeOrder(
     @CurrentAuth() auth: AuthContext,
@@ -295,6 +298,7 @@ export class CostingController {
   }
 
   @RequirePermissions('costing.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Post('change-orders/:changeOrderId/approve')
   @HttpCode(200)
   async approveChangeOrder(
@@ -327,6 +331,7 @@ export class CostingController {
   }
 
   @RequirePermissions('costing.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Post('change-orders/:changeOrderId/reject')
   @HttpCode(200)
   async rejectChangeOrder(

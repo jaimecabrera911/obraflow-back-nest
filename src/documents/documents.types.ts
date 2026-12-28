@@ -71,3 +71,39 @@ export interface RenderedDocument {
   fileName: string;
   footerLabel: string;
 }
+
+export interface CloseoutCertificateRow {
+  project_name: string;
+  project_code: string;
+  client_name: string | null;
+  address: string | null;
+  delivered_at: string | Date;
+  delivery_notes: string;
+  warranty_months: number;
+  warranty_until: string | Date;
+  signer_name: string;
+  signer_id_number: string;
+  client_signature: string | null;
+}
+
+export interface DeliveryActRow {
+  number: string;
+  type: 'partial' | 'final';
+  delivery_date: string;
+  warranty_months: number;
+  warranty_until: string;
+  delivered_by_name: string;
+  receiver_name: string;
+  receiver_id_number: string;
+  receiver_role: string;
+  items: { label: string; status: 'ok' | 'observed' | 'na' | null }[];
+  observations: string;
+  remediation_date: string | null;
+  contractor_signature: string | null;
+  client_signature: string | null;
+  project_name: string;
+  project_code: string;
+  client_name: string | null;
+  address: string | null;
+  attachment_names: string[];
+}

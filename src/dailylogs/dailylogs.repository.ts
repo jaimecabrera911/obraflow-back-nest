@@ -14,16 +14,18 @@ import type {
 } from './dailylogs.types.js';
 
 const DAILY_LOG_SELECT = `
-		SELECT id, project_id, to_char(log_date, 'YYYY-MM-DD'), weather,
+		SELECT id, project_id, to_char(log_date, 'YYYY-MM-DD') AS log_date, weather,
 		       officials_count, helpers_count, downtime_hours, downtime_reason,
-		       notes, visible_to_client, author_name, author_role, created_at
+		       notes, visible_to_client, author_name, author_role, created_at, delivery_act_id,
+		       (SELECT a.number FROM project_delivery_acts a WHERE a.id = delivery_act_id) AS delivery_act_number
 		FROM project_daily_logs
 	`;
 
 const DAILY_LOG_RETURNING = `
-		RETURNING id, project_id, to_char(log_date, 'YYYY-MM-DD'), weather,
+		RETURNING id, project_id, to_char(log_date, 'YYYY-MM-DD') AS log_date, weather,
 		          officials_count, helpers_count, downtime_hours, downtime_reason,
-		          notes, visible_to_client, author_name, author_role, created_at
+		          notes, visible_to_client, author_name, author_role, created_at, delivery_act_id,
+		          (SELECT a.number FROM project_delivery_acts a WHERE a.id = delivery_act_id) AS delivery_act_number
 	`;
 
 interface PhotoRow {
@@ -51,6 +53,8 @@ function toDailyLog(row: DailyLogRow): DailyLogResponse {
     authorRole: row.author_role,
     photos: [],
     createdAt: isoUtc(row.created_at),
+    deliveryActId: row.delivery_act_id ?? null,
+    deliveryActNumber: row.delivery_act_number ?? null,
   };
 }
 
@@ -86,6 +90,17 @@ export class DailyLogsRepository {
       [logId, projectId, tenantId],
     );
     return rows[0]?.exists === true;
+  }
+
+  async isActEntry(tenantId: string, projectId: string, logId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ locked: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM project_daily_logs
+         WHERE id = $1 AND project_id = $2 AND tenant_id = $3 AND delivery_act_id IS NOT NULL
+       ) AS locked`,
+      [logId, projectId, tenantId],
+    );
+    return rows[0]?.locked === true;
   }
 
   async list(tenantId: string, projectId: string): Promise<DailyLogResponse[]> {

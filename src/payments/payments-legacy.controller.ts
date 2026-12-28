@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
+import { NotLiquidatedGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { UuidParamPipe } from '../projects/projects.validation.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
@@ -44,6 +45,7 @@ export class LegacyProjectPaymentsController {
   }
 
   @RequirePermissions('costing.manage', 'payments.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Post(':id/payments')
   add(
     @CurrentAuth() auth: AuthContext,
@@ -54,6 +56,7 @@ export class LegacyProjectPaymentsController {
   }
 
   @RequirePermissions('costing.manage', 'payments.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Delete(':id/payments/:paymentId')
   @HttpCode(204)
   async remove(

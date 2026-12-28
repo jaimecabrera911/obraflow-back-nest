@@ -115,12 +115,15 @@ export class TimeclockRepository {
     lat?: number;
     lng?: number;
     flags: string[];
-  }): Promise<{ id: string } | 'no_open' | 'before_start'> {
-    const { rows } = await this.db.query<{ id: string; clock_in_at: Date }>(
-      'SELECT id, clock_in_at FROM time_entries WHERE tenant_id = $1 AND user_id = $2 AND clock_out_at IS NULL',
+  }): Promise<{ id: string } | 'no_open' | 'before_start' | 'liquidated'> {
+    const { rows } = await this.db.query<{ id: string; clock_in_at: Date; project_status: string }>(
+      `SELECT id, clock_in_at,
+         (SELECT p.status FROM projects p WHERE p.id = time_entries.project_id AND p.tenant_id = time_entries.tenant_id) AS project_status
+       FROM time_entries WHERE tenant_id = $1 AND user_id = $2 AND clock_out_at IS NULL`,
       [a.tenantId, a.userId],
     );
     if (!rows[0]) return 'no_open';
+    if (rows[0].project_status === 'liquidated') return 'liquidated';
     if (a.at <= new Date(rows[0].clock_in_at)) return 'before_start';
     await this.db.query(
       `UPDATE time_entries SET clock_out_at = $3, server_out_at = now(), out_lat = $4, out_lng = $5, status = 'pending',

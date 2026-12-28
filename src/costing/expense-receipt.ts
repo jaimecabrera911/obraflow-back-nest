@@ -2,8 +2,10 @@ import {
   CallHandler,
   ExecutionContext,
   Injectable,
+  mixin,
   NestInterceptor,
   PayloadTooLargeException,
+  type Type,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
@@ -27,6 +29,7 @@ const EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
 };
 
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
@@ -84,36 +87,36 @@ const multipartError = () =>
     { path: 'file', message: 'Solicitud multipart inválida' },
   ]);
 
-/** Multer con memoria y el tope mayor (PDF) en el campo `file`. */
-const ReceiptMulter = FileInterceptor(EXPENSE_RECEIPT_FIELD, {
-  limits: { fileSize: EXPENSE_PDF_MAX_BYTES },
-});
-
 /**
- * Lee el multipart del comprobante y traduce sus errores a los de Go. Solo se mapean los
- * errores de la fase de lectura: los errores del handler (ApiError, BD) no pasan por aquí.
+ * Lee el multipart de un archivo (campo `file`, en memoria) y traduce sus errores a los de Go. Solo se
+ * mapean los errores de la fase de lectura: los errores del handler (ApiError, BD) no pasan por aquí.
  */
-@Injectable()
-export class ExpenseReceiptUploadInterceptor implements NestInterceptor {
-  private readonly multer = new ReceiptMulter();
+export function createUploadInterceptor(maxBytes: number): Type<NestInterceptor> {
+  const Multer = FileInterceptor(EXPENSE_RECEIPT_FIELD, { limits: { fileSize: maxBytes } });
 
-  async intercept(
-    context: ExecutionContext,
-    next: CallHandler,
-  ): Promise<Observable<unknown>> {
-    const req = context.switchToHttp().getRequest<Request>();
-    if (!req.is('multipart/form-data')) throw multipartError();
+  @Injectable()
+  class UploadInterceptor implements NestInterceptor {
+    private readonly multer = new Multer();
 
-    try {
-      // Solo la fase de lectura (await); los errores del handler llegan por el Observable.
-      return await this.multer.intercept(context, next);
-    } catch (err) {
-      if (err instanceof PayloadTooLargeException) {
-        throw validationError('Datos inválidos', [
-          { path: 'file', message: 'El archivo no puede superar 10 MB' },
-        ]);
+    async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+      const req = context.switchToHttp().getRequest<Request>();
+      if (!req.is('multipart/form-data')) throw multipartError();
+
+      try {
+        // Solo la fase de lectura (await); los errores del handler llegan por el Observable.
+        return await this.multer.intercept(context, next);
+      } catch (err) {
+        if (err instanceof PayloadTooLargeException) {
+          throw validationError('Datos inválidos', [
+            { path: 'file', message: `El archivo no puede superar ${maxBytes / (1 << 20)} MB` },
+          ]);
+        }
+        throw multipartError();
       }
-      throw multipartError();
     }
   }
+  return mixin(UploadInterceptor);
 }
+
+/** El comprobante admite hasta el tope mayor (PDF). */
+export const ExpenseReceiptUploadInterceptor = createUploadInterceptor(EXPENSE_PDF_MAX_BYTES);

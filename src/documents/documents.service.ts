@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http/api-error.js';
 import { APP_CONFIG } from '../config/config.js';
 import type { AppConfig } from '../config/config.js';
+import { buildCloseoutView } from './builders/closeout.builder.js';
+import { buildDeliveryActView } from './builders/delivery-act.builder.js';
 import { buildDesignSheetView, findSpace, photoRefs } from './builders/design-sheet.builder.js';
 import { buildProposalView } from './builders/proposal.builder.js';
 import { buildStatementView } from './builders/statement.builder.js';
@@ -57,6 +59,22 @@ export class DocumentsService {
     const company = await this.company(tenantId);
     const view = buildProposalView(budget, company);
     return this.pdf('proposal', view, `${company.name} · Propuesta comercial`, `Propuesta ${budget.title}`);
+  }
+
+  async closeoutCertificate(tenantId: string, projectId: string): Promise<PdfFile> {
+    const row = await this.repo.closeoutCertificate(tenantId, projectId);
+    if (!row) throw new ApiError(404, 'NOT_FOUND', 'La obra no tiene acta de entrega');
+    const company = await this.company(tenantId);
+    const view = buildCloseoutView(row, company);
+    return this.pdf('closeout-certificate', view, `${company.name} · Acta de entrega`, `Acta de entrega ${row.project_name}`);
+  }
+
+  async deliveryAct(tenantId: string, projectId: string, actId: string): Promise<PdfFile> {
+    const row = await this.repo.deliveryAct(tenantId, projectId, actId);
+    if (!row) throw new ApiError(404, 'NOT_FOUND', 'El acta no existe o no está firmada');
+    const company = await this.company(tenantId);
+    const view = buildDeliveryActView(row, company);
+    return this.pdf('delivery-act', view, `${company.name} · ${view.kind} ${row.number}`, `${row.number} ${row.project_name}`);
   }
 
   async statement(tenantId: string, body: StatementBodyInput): Promise<PdfFile> {

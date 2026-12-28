@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from '@nestjs
 import { z } from 'zod';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import type { AuthContext } from '../security/auth-context.js';
+import { cleanCommentHtml, hasVisibleText, MAX_COMMENT_HTML } from '../comments/comments.logic.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
 import { forViewer } from '../security/margin-redaction.js';
 import { PROJECT_STATUSES } from './lifecycle.js';
@@ -13,7 +14,16 @@ import { ProjectStatusService } from './status.service.js';
 
 export const ChangeStatusBody = z.object({
   status: z.enum(PROJECT_STATUSES, { error: 'Estado de obra inválido' }),
-  note: z.string().trim().min(1, 'Indica el hito o documento que respalda el cambio').max(1000),
+  // Texto plano o HTML del editor enriquecido; el HTML se limpia con las mismas reglas de los comentarios.
+  note: z
+    .string()
+    .trim()
+    .max(MAX_COMMENT_HTML, 'Las observaciones son demasiado largas')
+    .transform((note) => (note.startsWith('<') ? cleanCommentHtml(note) : note))
+    .refine(
+      (note) => (note.startsWith('<') ? hasVisibleText(note) : note !== ''),
+      'Indica el hito o documento que respalda el cambio',
+    ),
 });
 
 const projectIdPipe = new UuidParamPipe('El ID del proyecto debe ser un UUID válido');

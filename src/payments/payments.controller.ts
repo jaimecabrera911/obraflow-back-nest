@@ -13,6 +13,7 @@ import {
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../common/validation/zod-validation.pipe.js';
 import { DocumentsService, type PdfFile } from '../documents/documents.service.js';
+import { NotLiquidatedGuard } from '../projects/project-open.js';
 import { ProjectScopeGuard } from '../projects/project-scope.guard.js';
 import { UuidParamPipe } from '../projects/projects.validation.js';
 import { CurrentAuth, RequirePermissions } from '../security/decorators.js';
@@ -82,6 +83,7 @@ export class PaymentsController {
   }
 
   @RequirePermissions('payments.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Post('projects/:projectId/payments')
   create(
     @CurrentAuth() auth: AuthContext,
@@ -92,6 +94,7 @@ export class PaymentsController {
   }
 
   @RequirePermissions('payments.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Patch('projects/:projectId/payments/:paymentId')
   update(
     @CurrentAuth() auth: AuthContext,
@@ -103,6 +106,7 @@ export class PaymentsController {
   }
 
   @RequirePermissions('payments.manage')
+  @UseGuards(NotLiquidatedGuard)
   @Post('projects/:projectId/payments/:paymentId/void')
   @HttpCode(200)
   voidPayment(

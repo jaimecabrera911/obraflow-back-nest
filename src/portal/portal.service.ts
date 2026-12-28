@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BudgetsRepository } from '../budgets/budgets.repository.js';
+import { assertNotLiquidated } from '../projects/project-open.js';
 import { ApiError } from '../common/http/api-error.js';
 import { isoUtc } from '../common/http/helpers.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -114,6 +115,7 @@ export class PortalService {
 
   async signChangeOrder(token: string, changeOrderId: string, evidence: SignatureEvidence) {
     const { link, project } = await this.scope(token);
+    assertNotLiquidated(project?.status);
     const result = project
       ? await this.repo.signChangeOrder(link.tenantId, project.id, changeOrderId, evidence)
       : 'not_found';
@@ -128,6 +130,7 @@ export class PortalService {
 
   async rejectChangeOrder(token: string, changeOrderId: string, input: PortalFeedbackInput) {
     const { link, project } = await this.scope(token);
+    assertNotLiquidated(project?.status);
     const result = project
       ? await this.repo.rejectChangeOrder(link.tenantId, project.id, changeOrderId, input.name, input.comment)
       : 'not_found';

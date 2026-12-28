@@ -69,6 +69,15 @@ const NOT_FOUND_PHOTO = () =>
 export class DailyLogsService {
   constructor(private readonly repo: DailyLogsRepository) {}
 
+  private async assertNotActEntry(tenantId: string, projectId: string, logId: string): Promise<void> {
+    if (await this.repo.isActEntry(tenantId, projectId, logId))
+      throw new ApiError(
+        409,
+        'DAILY_LOG_LOCKED',
+        'Esta entrada la generó un acta de entrega; no se puede editar ni eliminar.',
+      );
+  }
+
   async list(tenantId: string, projectId: string): Promise<DailyLogResponse[]> {
     if (!(await this.repo.projectExists(tenantId, projectId)))
       throw NOT_FOUND_PROJECT();
@@ -95,6 +104,7 @@ export class DailyLogsService {
     body: SaveDailyLogBody,
   ): Promise<DailyLogResponse> {
     const input = normalizeDailyLogInput(body);
+    await this.assertNotActEntry(tenantId, projectId, logId);
     const updated = await this.repo.update(tenantId, projectId, logId, input);
     if (!updated) throw NOT_FOUND_LOG();
     return updated;
@@ -105,6 +115,7 @@ export class DailyLogsService {
     projectId: string,
     logId: string,
   ): Promise<void> {
+    await this.assertNotActEntry(tenantId, projectId, logId);
     if (!(await this.repo.delete(tenantId, projectId, logId)))
       throw NOT_FOUND_LOG();
   }
@@ -119,6 +130,7 @@ export class DailyLogsService {
   ): Promise<PhotoResponse> {
     if (!(await this.repo.logExists(tenantId, projectId, logId)))
       throw NOT_FOUND_LOG();
+    await this.assertNotActEntry(tenantId, projectId, logId);
     return this.repo.createPhoto(
       tenantId,
       projectId,
