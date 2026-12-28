@@ -13,6 +13,7 @@ export interface CrmContact {
   jobTitle: string | null;
   email: string | null;
   phone: string | null;
+  address: string | null;
   isPrimary: boolean;
   createdAt: string;
   updatedAt: string;
@@ -72,10 +73,12 @@ export interface BranchStatus {
 
 /** Contacto validado. Un opcional ausente (undefined) se guarda como NULL. */
 export interface ContactInput {
+  id?: string;
   name: string;
   jobTitle?: string | null;
   email?: string | null;
   phone?: string | null;
+  address?: string | null;
   isPrimary: boolean;
 }
 
@@ -100,6 +103,7 @@ export interface CreateClientInput {
 
 /** Datos de PATCH: undefined = no tocar, null = NULL, valor = valor. */
 export interface UpdateClientInput {
+  contacts?: ContactInput[];
   branchId?: string;
   name?: string;
   clientType?: 'person' | 'company';

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { validateEmail } from '../../common/http/helpers.js';
+import { MAX_CONTACTS } from '../../common/contacts/replace-contacts.js';
 import { limitQuery, pageQuery, queryText } from '../shared/pagination.js';
 import { runeLength, uuidOrNull } from '../shared/validation.js';
 
@@ -109,6 +110,8 @@ const optionalCityId = optionalUuid('El ID de la ciudad debe ser un UUID válido
 /** Contacto (crm_contacts). Sirve para POST /clients (dentro de contacts) y POST /clients/:id/contacts. */
 export const ContactSchema = z.object(
   {
+    /** Solo para reemplazar la lista: contacto existente. */
+    id: z.uuid('El ID del contacto debe ser un UUID válido').nullish().transform((value) => value ?? undefined),
     name: requiredName(
       2,
       120,
@@ -117,6 +120,7 @@ export const ContactSchema = z.object(
     jobTitle: optionalText(120, 'El cargo no puede superar 120 caracteres'),
     email: optionalEmail,
     phone: optionalText(30, 'El teléfono no puede superar 30 caracteres'),
+    address: optionalText(255, 'La dirección no puede superar 255 caracteres'),
     isPrimary: z
       .boolean({ error: INVALID_JSON })
       .nullish()
@@ -126,6 +130,17 @@ export const ContactSchema = z.object(
 );
 
 export type ContactBody = z.output<typeof ContactSchema>;
+
+/** Lista completa de contactos de un cliente o proveedor: máximo 20 y un solo principal. */
+export const ContactListSchema = z
+  .array(ContactSchema, { error: INVALID_JSON })
+  .max(MAX_CONTACTS, `Máximo ${MAX_CONTACTS} contactos`)
+  .nullish()
+  .superRefine((list, ctx) => {
+    if (list && list.filter((c) => c.isPrimary).length > 1) {
+      ctx.addIssue({ code: 'custom', message: SOLO_UN_PRINCIPAL });
+    }
+  });
 
 /** POST /crm/clients. Los campos siguen el orden de issues de Go. */
 export const CreateClientSchema = z.object(
@@ -147,15 +162,7 @@ export const CreateClientSchema = z.object(
     departmentId: optionalDepartmentId,
     cityId: optionalCityId,
     notes: optionalText(2000, 'Las notas no pueden superar 2000 caracteres'),
-    contacts: z
-      .array(ContactSchema, { error: INVALID_JSON })
-      .nullish()
-      .superRefine((list, ctx) => {
-        if (list && list.filter((c) => c.isPrimary).length > 1) {
-          ctx.addIssue({ code: 'custom', message: SOLO_UN_PRINCIPAL });
-        }
-      })
-      .transform((list) => list ?? []),
+    contacts: ContactListSchema.transform((list) => list ?? []),
   },
   { error: INVALID_JSON },
 );
@@ -181,6 +188,8 @@ const UpdateClientObject = z.object(
     departmentId: optionalDepartmentId,
     cityId: optionalCityId,
     notes: optionalText(2000, 'Las notas no pueden superar 2000 caracteres'),
+    /** Reemplaza la lista completa; omitido o null = no tocar. */
+    contacts: ContactListSchema.transform((list) => list ?? undefined),
   },
   { error: INVALID_JSON },
 );
@@ -211,6 +220,7 @@ export const UpdateClientSchema = z.preprocess((raw, ctx) => {
     const provided =
       body.branchId != null ||
       body.name != null ||
+      body.contacts != null ||
       OPTIONAL_UPDATE_KEYS.some((key) => key in body);
     if (!provided) ctx.addIssue({ code: 'custom', message: SIN_CAMPOS });
   }

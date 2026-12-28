@@ -1,3 +1,14 @@
+import type { ContactData } from '../common/contacts/replace-contacts.js';
+export interface SupplierContact {
+  id: string;
+  name: string;
+  jobTitle: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  isPrimary: boolean;
+}
+
 export interface Supplier {
   id: string;
   name: string;
@@ -22,11 +33,14 @@ export interface Supplier {
   preferredPaymentMethodId: string | null;
   preferredPaymentMethodName: string | null;
   offeringsCount: number;
+  contacts: SupplierContact[];
   createdAt: string;
   updatedAt: string;
 }
 
 export interface SaveSupplierInput {
+  /** Reemplaza la lista completa; undefined = no tocar. */
+  contacts?: ContactData[];
   name: string;
   /** undefined al editar = conservar el valor actual. */
   tradeName?: string | null;

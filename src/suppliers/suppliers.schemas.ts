@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ContactListSchema } from '../crm/clients/clients.schemas.js';
 import { parseUuid } from '../common/http/helpers.js';
 
 const JSON_INVALID = 'JSON inválido';
@@ -86,6 +87,8 @@ export const SaveSupplierBody = z.object({
   bankInfo: optionalTrimmed(300),
   notes: optionalTrimmed(500),
   isActive: z.boolean({ error: JSON_INVALID }).nullish(),
+  /** Reemplaza la lista completa; omitido o null = no tocar. */
+  contacts: ContactListSchema,
   /** Omitido = se conserva; vacío o null = sin preferido. */
   preferredPaymentMethodId: z
     .union([z.uuid(ID_MESSAGE), z.literal('').transform(() => null)])

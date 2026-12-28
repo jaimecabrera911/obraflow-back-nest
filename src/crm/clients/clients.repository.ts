@@ -1,6 +1,7 @@
 import type { DbTx } from '../../database/transaction.js';
 import { Injectable } from '@nestjs/common';
-import { ApiError } from '../../common/http/api-error.js';
+import { MAX_CONTACTS, replaceContacts } from '../../common/contacts/replace-contacts.js';
+import { ApiError, validationError } from '../../common/http/api-error.js';
 import {
   escapeLike,
   isUniqueViolation,
@@ -61,6 +62,7 @@ interface ContactRow {
   job_title: string | null;
   email: string | null;
   phone: string | null;
+  address: string | null;
   is_primary: boolean;
   created_at: string;
   updated_at: string;
@@ -103,6 +105,7 @@ function mapContact(row: ContactRow): CrmContact {
     jobTitle: row.job_title,
     email: row.email,
     phone: row.phone,
+    address: row.address ?? null,
     isPrimary: row.is_primary,
     createdAt: isoUtc(row.created_at),
     updatedAt: isoUtc(row.updated_at),
@@ -189,7 +192,7 @@ export class ClientsRepository {
   async findPrimaryContacts(clientIds: string[]): Promise<CrmContact[]> {
     if (clientIds.length === 0) return [];
     const { rows } = await this.db.query<ContactRow>(
-      `SELECT id, client_id, name, job_title, email, phone, is_primary, created_at, updated_at
+      `SELECT id, client_id, name, job_title, email, phone, address, is_primary, created_at, updated_at
 			FROM crm_contacts
 			WHERE client_id = ANY($1::uuid[]) AND is_primary = true`,
       [clientIds],
@@ -199,7 +202,7 @@ export class ClientsRepository {
 
   async findContactsByClientId(clientId: string): Promise<CrmContact[]> {
     const { rows } = await this.db.query<ContactRow>(
-      `SELECT id, client_id, name, job_title, email, phone, is_primary, created_at, updated_at
+      `SELECT id, client_id, name, job_title, email, phone, address, is_primary, created_at, updated_at
 			FROM crm_contacts
 			WHERE client_id = $1
 			ORDER BY is_primary DESC, name ASC`,
@@ -254,8 +257,8 @@ export class ClientsRepository {
 
       for (const ct of input.contacts) {
         await tx.query(
-          `INSERT INTO crm_contacts (client_id, name, job_title, email, phone, is_primary)
-			VALUES ($1, $2, $3, $4, $5, $6)`,
+          `INSERT INTO crm_contacts (client_id, name, job_title, email, phone, is_primary, address)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
           [
             clientId,
             ct.name,
@@ -263,6 +266,7 @@ export class ClientsRepository {
             ct.email ?? null,
             ct.phone ?? null,
             ct.isPrimary,
+            ct.address ?? null,
           ],
         );
       }
@@ -302,11 +306,15 @@ export class ClientsRepository {
     if (input.notes !== undefined) add('notes', input.notes);
 
     args.push(id, tenantId);
+    const sql = `UPDATE crm_clients SET ${sets.join(', ')} WHERE id = $${argIdx} AND tenant_id = $${argIdx + 1}`;
+    const { contacts } = input;
     try {
-      await this.db.query(
-        `UPDATE crm_clients SET ${sets.join(', ')} WHERE id = $${argIdx} AND tenant_id = $${argIdx + 1}`,
-        args,
-      );
+      if (contacts === undefined) await this.db.query(sql, args);
+      else
+        await this.db.transaction(async (tx) => {
+          const { rowCount } = await tx.query(sql, args);
+          if (rowCount) await replaceContacts(tx, 'client', id, contacts);
+        });
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw new ApiError(
@@ -331,9 +339,10 @@ export class ClientsRepository {
       }
 
       const { rows } = await tx.query<ContactRow>(
-        `INSERT INTO crm_contacts (client_id, name, job_title, email, phone, is_primary)
-			VALUES ($1, $2, $3, $4, $5, $6)
-			RETURNING id, client_id, name, job_title, email, phone, is_primary, created_at, updated_at`,
+        `INSERT INTO crm_contacts (client_id, name, job_title, email, phone, is_primary, address)
+			SELECT $1::uuid, $2::text, $3::text, $4::citext, $5::text, $6::boolean, $7::text
+			WHERE (SELECT count(*) FROM crm_contacts WHERE client_id = $1::uuid) < ${MAX_CONTACTS}
+			RETURNING id, client_id, name, job_title, email, phone, address, is_primary, created_at, updated_at`,
         [
           clientId,
           input.name,
@@ -341,8 +350,11 @@ export class ClientsRepository {
           input.email ?? null,
           input.phone ?? null,
           input.isPrimary,
+          input.address ?? null,
         ],
       );
+      if (!rows[0])
+        throw validationError('Datos inválidos', [{ path: 'contacts', message: `Máximo ${MAX_CONTACTS} contactos` }]);
       return mapContact(rows[0]);
     });
   }

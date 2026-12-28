@@ -1708,6 +1708,7 @@ export function crmProjectPaths(): M {
         nullable: true,
       }),
       phone: strProp('Teléfono', '+57 310 9876543', { nullable: true }),
+      address: strProp('Dirección', 'Cra 7 # 12-30', { nullable: true }),
       isPrimary: boolProp('Contacto principal del cliente', true),
     },
     ['name'],

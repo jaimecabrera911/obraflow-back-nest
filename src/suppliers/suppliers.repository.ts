@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { replaceContacts } from '../common/contacts/replace-contacts.js';
 import { escapeLike, isoUtc } from '../common/http/helpers.js';
+import type { DbTx } from '../database/transaction.js';
 import { DatabaseService } from '../database/database.service.js';
 import type {
   SaveOfferingInput,
@@ -33,6 +35,7 @@ type SupplierRow = {
   preferred_payment_method_id: string | null;
   preferred_payment_method_name: string | null;
   offerings_count: number;
+  contacts: Supplier['contacts'] | null;
   created_at: string;
   updated_at: string;
 };
@@ -63,6 +66,9 @@ const SUPPLIER_SELECT = `s.id, s.name, s.trade_name, s.category, s.category_id, 
   s.department_id, d.name AS department_name, s.city_id, ci.name AS city_name, s.address, s.document_type, s.tax_id, s.phone, s.email, s.bank_info, s.notes, s.is_active,
   s.preferred_payment_method_id, pm.name AS preferred_payment_method_name,
   (SELECT COUNT(*) FROM supplier_offerings o WHERE o.supplier_id = s.id) AS offerings_count,
+  (SELECT COALESCE(json_agg(json_build_object('id', ct.id, 'name', ct.name, 'jobTitle', ct.job_title, 'email', ct.email,
+      'phone', ct.phone, 'address', ct.address, 'isPrimary', ct.is_primary) ORDER BY ct.is_primary DESC, ct.name), '[]')
+    FROM supplier_contacts ct WHERE ct.supplier_id = s.id) AS contacts,
   s.created_at, s.updated_at`;
 
 const SUPPLIER_FROM = `suppliers s
@@ -101,6 +107,7 @@ function toSupplier(r: SupplierRow): Supplier {
     preferredPaymentMethodId: r.preferred_payment_method_id ?? null,
     preferredPaymentMethodName: r.preferred_payment_method_name ?? null,
     offeringsCount: Number(r.offerings_count),
+    contacts: r.contacts ?? [],
     createdAt: isoUtc(r.created_at),
     updatedAt: isoUtc(r.updated_at),
   };
@@ -171,7 +178,7 @@ export class SuppliersRepository {
     input: SaveSupplierInput,
   ): Promise<string> {
     const id = randomUUID();
-    await this.db.query(
+    const insert = (db: Pick<DbTx, 'query'>) => db.query(
       `INSERT INTO suppliers (id, tenant_id, name, category, category_id, department_id, city_id, address, document_type, tax_id, phone, email, bank_info, notes, is_active, created_by, trade_name, preferred_payment_method_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
       [
@@ -195,6 +202,13 @@ export class SuppliersRepository {
         input.preferredPaymentMethodId ?? null,
       ],
     );
+    const { contacts } = input;
+    if (contacts === undefined) await insert(this.db);
+    else
+      await this.db.transaction(async (tx) => {
+        await insert(tx);
+        await replaceContacts(tx, 'supplier', id, contacts);
+      });
     return id;
   }
 
@@ -204,7 +218,7 @@ export class SuppliersRepository {
     id: string,
     input: SaveSupplierInput,
   ): Promise<boolean> {
-    const result = await this.db.query(
+    const write = (db: Pick<DbTx, 'query'>) => db.query(
       `UPDATE suppliers SET name = $1, category = $2, category_id = $3, department_id = $4, city_id = $5, address = $6,
          document_type = $7, tax_id = $8, phone = $9, email = $10,
          bank_info = $11, notes = $12, is_active = COALESCE($13, is_active),
@@ -233,7 +247,13 @@ export class SuppliersRepository {
         input.preferredPaymentMethodId ?? null,
       ],
     );
-    return (result.rowCount ?? 0) > 0;
+    const { contacts } = input;
+    if (contacts === undefined) return ((await write(this.db)).rowCount ?? 0) > 0;
+    return this.db.transaction(async (tx) => {
+      const found = ((await write(tx)).rowCount ?? 0) > 0;
+      if (found) await replaceContacts(tx, 'supplier', id, contacts);
+      return found;
+    });
   }
 
   async delete(tenantId: string, id: string): Promise<boolean> {

@@ -63,6 +63,7 @@ export function presentSupplier(
     category: s.category,
     isActive: s.isActive,
     offeringsCount: s.offeringsCount,
+    contacts: s.contacts,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };
@@ -131,6 +132,7 @@ function toSaveInput(body: SaveSupplierBodyInput): SaveSupplierInput {
     bankInfo: body.bankInfo ?? null,
     notes: body.notes ?? null,
     isActive: body.isActive ?? undefined,
+    contacts: body.contacts ?? undefined,
   };
 }
 
